@@ -37,7 +37,8 @@ class SysStats {
       gpu: gpuTemp !== null && Number.isFinite(gpuTemp) ? Math.round(gpuTemp) : null, gpuLoad: this.nv ? this.nv.load : null,
       liquid: ks ? Math.round(ks.temp * 10) / 10 : null, pump: ks ? ks.pumpRpm : null, fan: ks ? ks.fanRpm : null,
       time: new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }),
-      cpuSource: key.cpu ? 'sensor' : 'needs-fanservice',
+      // Warum fehlt die CPU-Temperatur? → passender Hinweis in der App
+      cpuSource: key.cpu ? 'sensor' : !this.fans || this.fans.status !== 'running' ? 'needs-fanservice' : this.fans.pawnio === false ? 'no-pawnio' : 'no-sensor',
     };
   }
 }

@@ -256,7 +256,9 @@ class Kraken extends EventEmitter {
       if (setup[14] !== 1) throw new Error('Display-Speicher für die Live-Anzeige nicht verfügbar');
       await this.request([0x36, 0x01, idx]);
       await this._bulkData(header, data);
+      // Erst umschalten, wenn die Kraken den Empfang bestätigt hat – sonst zeigt sie kurz ein leeres (schwarzes) Bild
       await this.write([0x36, 0x02]);
+      await this.readUntil((m) => m[0] === 0x37, 600).catch(() => {});
       await this._switchBucket(idx);
     });
   }

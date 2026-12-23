@@ -1,17 +1,12 @@
-## AleRGB 1.9.0 – Systemanzeige auf dem Kraken-Display
+## AleRGB 1.9.1 – Systemanzeige: kein Schwarzblinken mehr
 
-### Neu: Temperaturen live auf dem Kraken-Display
-Unter **NZXT Kraken → Systemanzeige** zeigt das Pumpen-Display deine Werte live an, alle 2 Sekunden aktualisiert:
-- Wählbare Werte: **CPU-Temperatur** (mit Auslastung), **GPU-Temperatur**, **Wassertemperatur** und **Pumpendrehzahl**. Der erste Wert wird groß angezeigt.
-- **Stile:** „Ringe“ (farbige Anzeigen von Grün über Gelb bis Rot), „Nur ein Wert, groß“ und „Ringe in Akzentfarbe“. Auf Wunsch mit **Uhrzeit** und eigener Akzentfarbe.
-- **Live-Vorschau** in der App, die genau zeigt, was auf dem Display ist.
-- **Kein Flackern:** AleRGB schreibt abwechselnd in zwei eigene Display-Speicherplätze und schaltet erst um, wenn das neue Bild vollständig angekommen ist. Deine eigenen Bilder und GIFs bleiben dabei gespeichert.
-- „Temperatur-Anzeige“ oder ein eigenes Bild beendet die Systemanzeige.
+### Behoben
+- **Kurzes Schwarzblinken** der Systemanzeige auf manchen Kraken-Displays. Das Live-Bild wird jetzt als Bild ohne Wiederholschleife übertragen. Manche Firmwares haben das Bild bei jedem Schleifendurchlauf neu gezeichnet und dabei kurz Schwarz gezeigt. Außerdem wartet AleRGB jetzt auf die Empfangsbestätigung der Kraken, bevor es auf das neue Bild umschaltet.
 
-### Woher die Werte kommen
-- **Wasser und Pumpe** liefert die Kraken selbst.
-- **CPU und GPU** liefert die Lüftersteuerung (Seite *Lüfter* → „Lüftersteuerung starten“), weil Windows diese Sensoren nur mit Adminrechten herausgibt.
-- Bei **NVIDIA-Grafikkarten** kommt die GPU-Temperatur auch ohne Lüftersteuerung.
+### Verbessert
+- **Fehlende CPU-Temperatur:** Die Systemanzeige sagt jetzt genau, woran es liegt, und bietet die Lösung direkt an:
+  - Lüfter-Dienst läuft nicht → Button **„Lüfter-Dienst starten“** (Windows fragt nach Adminrechten)
+  - Treiber **PawnIO** fehlt oder kein CPU-Sensor gefunden → Link zu pawnio.eu
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.0.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.1.exe` von dieser Seite herunterladen.

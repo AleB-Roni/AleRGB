@@ -139,7 +139,15 @@ Pages.kraken = {
       if (!prev.isConnected) return;
       const st = await api('sys:stats').catch(() => null); if (!st) return;
       KrakenLive.draw(prev.getContext('2d'), 160, st, cfg);
-      hint.innerHTML = st.cpu === null ? '⚠ CPU-Temperatur braucht die <b>Lüftersteuerung</b> (Seite „Lüfter“ → starten, Adminrechte).' + (st.gpu === null ? ' Die GPU-Temperatur ebenfalls (bei NVIDIA klappt sie auch ohne).' : '') : '';
+      hint.innerHTML = ''; hint.style.marginTop = '8px';
+      if (st.cpu === null && (cfg.values || []).includes('cpu')) {
+        const msg = st.cpuSource === 'no-pawnio' ? '⚠ CPU-Temperatur fehlt: Der Treiber <b>PawnIO</b> ist nicht installiert – ohne ihn kann Windows die CPU-Sensoren nicht auslesen. Installieren (pawnio.eu) und die Lüftersteuerung neu starten.'
+          : st.cpuSource === 'no-sensor' ? '⚠ CPU-Temperatur fehlt: Der Lüfter-Dienst läuft, findet aber keinen CPU-Sensor. Meist fehlt der Treiber <b>PawnIO</b> (pawnio.eu) – danach die Lüftersteuerung neu starten.'
+          : '⚠ CPU-Temperatur fehlt: Windows gibt sie nur mit Adminrechten heraus. Dafür muss der <b>Lüfter-Dienst</b> laufen.';
+        hint.append(h('div.small', { style: { color: 'var(--warn)', lineHeight: 1.45 }, html: msg }));
+        if (st.cpuSource === 'needs-fanservice') hint.append(h('button.btn.sm', { style: { marginTop: '6px' }, onclick: (e) => { e.target.disabled = true; act(() => api('fans:start'), 'Windows fragt jetzt nach Adminrechten …').catch(() => (e.target.disabled = false)); } }, 'Lüfter-Dienst starten'));
+        if (st.cpuSource !== 'needs-fanservice') hint.append(h('button.btn.sm', { style: { marginTop: '6px' }, onclick: () => api('app:open', 'https://pawnio.eu/') }, 'pawnio.eu öffnen'));
+      }
       setTimeout(paint, 2000);
     };
     setTimeout(paint, 50);
@@ -398,7 +406,8 @@ const KrakenLive = {
     if (gif) {
       const { GIFEncoder, quantize, applyPalette } = window.gifenc;
       const enc = GIFEncoder(); const pal = quantize(px, 128);
-      enc.writeFrame(applyPalette(px, pal), res, res, { palette: pal, delay: 1000 }); enc.finish();
+      // repeat -1 = nur einmal abspielen: das Bild bleibt stehen, statt in einer Schleife neu gezeichnet zu werden (Schwarzblinken)
+      enc.writeFrame(applyPalette(px, pal), res, res, { palette: pal, delay: 0, repeat: -1 }); enc.finish();
       payload = { gif: enc.bytes() };
     } else payload = { rgba: new Uint8Array(px) };
     await api('kraken:liveFrame', payload).catch(() => {});
