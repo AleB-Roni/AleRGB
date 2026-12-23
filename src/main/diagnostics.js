@@ -121,6 +121,8 @@ async function runDiagnostics(core) {
   if (corsairBoth) items.push({ level: 'warn', text: 'Corsair-Geräte werden doppelt angesteuert (iCUE-SDK UND OpenRGB). In OpenRGB die Corsair-Geräte deaktivieren oder den iCUE-Treiber ausschalten.' });
   if (smb && !smb.pawnio && !smb.winring0 && byVendor.size) items.push({ level: 'info', text: 'Für RAM- und Mainboard-RGB über SMBus benötigt OpenRGB den Treiber „PawnIO“ (wird vom aktuellen OpenRGB-Installer angeboten). Ohne ihn werden RAM-Riegel oft nicht gefunden.' });
   const orgb = core.drivers.get('openrgb');
+  if (orgb && orgb.status === 'ok' && !orgb.config.admin && !core.allDevices().some((d) => d.driver === 'openrgb' && d.type === 'motherboard' && !/Header/i.test(d.name)))
+    items.push({ level: 'warn', text: 'Mainboard-Onboard-Licht oder RAM fehlen? Diese hängen am SMBus und brauchen OpenRGB mit Adminrechten (plus PawnIO-Treiber). Unter Integrationen → OpenRGB „Mit Adminrechten neu starten“ klicken.' });
   if (orgb && orgb.status === 'ok' && !core.allDevices().some((d) => d.driver === 'openrgb' && (d.type === 'ram' || d.type === 'motherboard')))
     items.push({ level: 'info', text: 'OpenRGB findet kein Mainboard/RAM: OpenRGB einmal „Als Administrator“ starten und in OpenRGB unter Einstellungen → „Rescan Devices“ ausführen.' });
   const reports = {};

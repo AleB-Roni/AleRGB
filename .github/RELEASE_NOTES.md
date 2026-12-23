@@ -1,9 +1,12 @@
-## AleRGB 1.7.2 – RGB-Lüfter an der Kraken
+## AleRGB 1.7.3 – Mainboard-Beleuchtung & RAM
 
 ### Neu
-- **RGB-Lüfter, die direkt an der Kraken stecken** (Kraken Z, Kraken 2023, Kraken Elite), werden jetzt angesteuert. Die Kraken meldet, welche NZXT-Lüfter angeschlossen sind, z. B. „3 × F120 RGB Core“. AleRGB legt sie automatisch mit der richtigen LED-Anzahl an.
-- **Stumme Anschlüsse sind nicht mehr unsichtbar.** Meldet ein NZXT-Anschluss kein Zubehör (z. B. bei Fremdlüftern), erscheint er im **Anschluss-Scanner** und lässt sich dort per Testbild einrichten.
-- Bei Kraken-Modellen nutzt die automatische Übertragungsart jetzt Variante B, wie liquidctl.
+- **OpenRGB mit Adminrechten starten.** Das Onboard-Licht des Mainboards (bei vielen ASUS-, MSI- und Gigabyte-Boards) und RAM-Riegel hängen am SMBus. Den erreicht OpenRGB nur mit Adminrechten.
+  - Neuer Button **„Mit Adminrechten neu starten“** im Anschluss-Scanner und unter *Integrationen → OpenRGB*. AleRGB beendet OpenRGB und startet es mit Adminrechten neu. Danach erscheinen Mainboard und RAM nach etwa 10 bis 20 Sekunden.
+  - Die Einstellung wird gespeichert. Windows fragt beim nächsten PC-Start einmal nach Adminrechten.
+- Der **Kompatibilitäts-Check** weist darauf hin, wenn Mainboard-Licht oder RAM fehlen, weil die Adminrechte fehlen.
+
+> Zusätzlich muss der Treiber **PawnIO** installiert sein. Der OpenRGB-Installer bietet ihn an, alternativ gibt es ihn auf pawnio.eu.
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.7.2.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.7.3.exe` von dieser Seite herunterladen.

@@ -175,8 +175,9 @@ class OpenRGBDriver extends Driver {
       { key: 'port', label: 'Port', type: 'number', default: 6742 },
       { key: 'exePath', label: 'Pfad zu OpenRGB.exe (leer = automatisch suchen)', type: 'file', default: '' },
       { key: 'autoLaunch', label: 'OpenRGB automatisch im Hintergrund starten', type: 'bool', default: true },
+      { key: 'admin', label: 'Mit Adminrechten starten (nötig für Mainboard-Onboard-Licht und RAM – Windows fragt beim Start nach)', type: 'bool', default: false },
     ],
-    actions: [{ id: 'install', label: 'OpenRGB installieren' }],
+    actions: [{ id: 'install', label: 'OpenRGB installieren' }, { id: 'restartAdmin', label: 'Mit Adminrechten neu starten' }],
   };
   async start() {
     this.stopped = false;
@@ -195,7 +196,7 @@ class OpenRGBDriver extends Driver {
           if (exe) {
             this.exe = exe;
             this.log('info', 'Starte OpenRGB im Hintergrund: ' + exe);
-            try { spawn(exe, ['--server', '--startminimized'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch (err) { this.log('warn', err.message); }
+            this.launch(exe, !!this.config.admin);
             this.setStatus('connecting', 'OpenRGB wird im Hintergrund gestartet …');
             // OpenRGB braucht beim Start einige Sekunden für die Geräteerkennung
             for (let i = 0; i < 12 && !this.stopped; i++) { await sleep(2500); try { await this._connect(); return; } catch {} }
@@ -210,7 +211,28 @@ class OpenRGBDriver extends Driver {
       }
     }
   }
+  /** Startet OpenRGB unsichtbar – optional mit Adminrechten (UAC), damit SMBus-Geräte (Mainboard, RAM) gefunden werden */
+  launch(exe, admin) {
+    try {
+      if (admin) {
+        const ps = `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--server','--startminimized' -Verb RunAs -WindowStyle Hidden`;
+        spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'ignore' });
+      } else spawn(exe, ['--server', '--startminimized'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    } catch (err) { this.log('warn', err.message); }
+  }
   async action(name) {
+    if (name === 'restartAdmin') {
+      if (process.platform !== 'win32') throw new Error('Nur unter Windows.');
+      const exe = await findOpenRGB(this.config.exePath);
+      if (!exe) throw new Error('OpenRGB ist nicht installiert.');
+      // laufendes OpenRGB (ohne Adminrechte) beenden und mit Adminrechten neu starten
+      if (this.client) { this.client.onClose = null; this.client.close(); this.client = null; }
+      this.clearDevices();
+      await run('taskkill', ['/IM', 'OpenRGB.exe', '/F'], 20000);
+      await sleep(1500);
+      // Der anschließende Treiber-Neustart (wegen admin: true) startet OpenRGB genau einmal mit Adminrechten
+      return { patch: { admin: true }, message: 'OpenRGB wird mit Adminrechten neu gestartet. Mainboard- und RAM-Beleuchtung erscheinen nach etwa 10–20 Sekunden.' };
+    }
     if (name !== 'install') return super.action(name);
     if (process.platform !== 'win32') throw new Error('Nur unter Windows.');
     const existing = await findOpenRGB(this.config.exePath);

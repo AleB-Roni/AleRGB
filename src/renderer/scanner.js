@@ -62,6 +62,13 @@ const Scanner = {
         h('div.small.muted', r.openrgb.notInstalled ? 'Für ARGB-Anschlüsse am Mainboard, RAM und Grafikkarte nutzt AleRGB OpenRGB im Hintergrund. Es ist noch nicht installiert – AleRGB kann das für dich erledigen.' : 'OpenRGB läuft noch nicht: ' + esc(r.openrgb.message || '')),
       ]), r.openrgb.notInstalled ? h('button.btn.sm.primary', { onclick: (e) => { e.target.disabled = true; e.target.textContent = 'Installiere …'; act(() => api('driver:action', 'openrgb', 'install'), (x) => x.message).then(() => setTimeout(() => this.overview(), 15000)).catch(() => { e.target.disabled = false; e.target.textContent = 'OpenRGB installieren'; }); } }, 'OpenRGB installieren') : null]));
     }
+    // Onboard-Licht und RAM brauchen OpenRGB mit Adminrechten (SMBus)
+    if (r.openrgb.status === 'ok' && !r.openrgb.admin && r.openrgb.platform === 'win32') {
+      this.box.appendChild(h('div.note.info', { style: { marginTop: '16px' } }, [h('span', { html: icon('info') }), h('div.grow', [
+        h('b', 'Mainboard-Beleuchtung oder RAM fehlen?'),
+        h('div.small.muted', 'Onboard-Licht und RAM-Riegel hängen am SMBus des Mainboards. Den erreicht OpenRGB nur mit Adminrechten (und dem PawnIO-Treiber, den der OpenRGB-Installer anbietet).'),
+      ]), h('button.btn.sm.primary', { onclick: (e) => { e.target.disabled = true; e.target.textContent = 'Startet …'; act(() => api('driver:action', 'openrgb', 'restartAdmin'), (x) => x.message).then(() => setTimeout(() => this.overview(), 20000)).catch(() => { e.target.disabled = false; e.target.textContent = 'Mit Adminrechten neu starten'; }); } }, 'Mit Adminrechten neu starten')]));
+    }
     if (!r.ports.length && !r.openrgb.notInstalled) this.box.appendChild(h('div.muted', { style: { padding: '20px 0' } }, 'Keine einstellbaren Anschlüsse gefunden. Läuft OpenRGB? Ist ein Nollie/NZXT-Controller per USB angeschlossen?'));
     this.box.appendChild(h('p.small.dim', { style: { margin: '16px 0 0' } }, 'Hinweis: Hersteller-Software (Armoury Crate, MSI Center, NZXT CAM, SignalRGB) vorher beenden, sonst überschreibt sie das Testbild.'));
   },

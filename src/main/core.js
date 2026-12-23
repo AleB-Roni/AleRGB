@@ -134,7 +134,7 @@ class Core extends EventEmitter {
     const ports = [];
     for (const d of this.drivers.values()) if (d.config.enabled && typeof d.ports === 'function') { try { ports.push(...d.ports()); } catch {} }
     const orgb = this.drivers.get('openrgb');
-    return { ports, openrgb: { status: orgb.status, message: orgb.message, notInstalled: !!orgb.notInstalled, enabled: orgb.config.enabled } };
+    return { ports, openrgb: { status: orgb.status, message: orgb.message, notInstalled: !!orgb.notInstalled, enabled: orgb.config.enabled, admin: !!orgb.config.admin, platform: process.platform } };
   }
   async scanBegin(portId) {
     const drv = this.drivers.get(portId.split(':')[0]);
