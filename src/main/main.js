@@ -149,6 +149,11 @@ function setupIpc() {
   h('kraken:orientation', (deg) => kraken.setOrientation(deg));
   h('kraken:liquid', () => kraken.showLiquid());
   h('kraken:retry', () => kraken.retry());
+  // Anschluss-Scanner
+  h('scan:ports', () => core.scanPorts());
+  h('scan:begin', (id) => core.scanBegin(id));
+  h('scan:show', (id, opts) => core.scanShow(id, opts));
+  h('scan:end', (id, result) => core.scanEnd(id, result));
   // Mainboard-Lüfter
   h('fans:get', async () => ({ ...fans.state(), pawnio: fans.pawnio ?? (await fans.pawnioInstalled()) }));
   h('fans:start', () => fans.start());

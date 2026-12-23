@@ -1,26 +1,24 @@
-## AleRGB 1.5.0 – Lüftersteuerung
+## AleRGB 1.6.0 – Anschluss-Scanner & NZXT-Lüfter
 
-### Neu: Seite „Lüfter“
-Die Lüfter am **Mainboard** (CPU_FAN, SYS_FAN, CHA_FAN …) lassen sich jetzt in AleRGB regeln. Der Nollie 8 steuert nur das Licht. Die Drehzahl kommt über das PWM-Kabel vom Mainboard.
+### Neu: „Anschlüsse scannen“ (Seite *Geräte*)
+Ein Assistent findet alle RGB-Anschlüsse im PC und richtet sie Schritt für Schritt ein. Er funktioniert auf beliebigen PCs, auch ohne Nollie.
+1. **Was leuchtet?** Der Anschluss blinkt bunt. Du klickst „Ja, es leuchtet“ oder „Nichts leuchtet“.
+2. **Wie viele LEDs?** Die ersten LEDs leuchten weiß, die letzte davon rot und jede zehnte blau. Den Regler schiebst du, bis die rote LED genau die letzte ist. Dazu gibt es Schnellwahl-Knöpfe (8, 12, 16, 18, 24 …) und Pfeiltasten.
+3. Du wählst die **Art** (Lüfter oder Strip) und die **Anzahl der Lüfter in Reihe** und vergibst bei Bedarf einen Namen. Im Layout erscheinen die Lüfter danach als einzelne Ringe.
 
-- **Pro Lüfter wählbar:** *BIOS* (wie bisher), *Fest* (fester Prozentwert) oder *Kurve*.
-- **Kurveneditor:** Die Punkte ziehst du mit der Maus. Die aktuelle Temperatur wird als Linie angezeigt. Vorlagen: Leise, Ausgewogen, Leistung.
-- **Temperatur-Quelle frei wählbar:** CPU, Grafikkarte, Mainboard-Sensoren oder die **Wassertemperatur deiner Kraken**.
-- **Live-Werte:** Drehzahl und Leistung jedes Lüfters, dazu CPU-, GPU- und Wassertemperatur.
-- Lüfter lassen sich **umbenennen**, z. B. „Front unten“ oder „Heck“.
+Unterstützt werden die **ARGB-Anschlüsse am Mainboard** (ASUS, MSI, Gigabyte, ASRock über OpenRGB) und die Nollie-Kanäle. Die LED-Anzahl stellt AleRGB **direkt in OpenRGB** ein, du musst dort nichts mehr selbst einrichten.
 
-### Sicherheit
-- Kein Lüfter fällt unter 20 %, außer du erlaubst 0 % ausdrücklich.
-- **Notlauf:** Ab CPU 90 °C, GPU 88 °C oder Wasser 50 °C laufen alle gesteuerten Lüfter mit 100 %.
-- Wird AleRGB beendet, stürzt ab oder meldet sich 10 Sekunden nicht, übernimmt **automatisch wieder das BIOS**.
-- Bei ungültigen Werten gilt immer: lieber kühlen als stoppen.
+### Neu: NZXT-Lüfter werden automatisch erkannt
+Neuer Treiber **„NZXT RGB“** für den **NZXT RGB Controller** (wird mit der Kraken Elite geliefert), RGB & Fan Controller, Smart Device V2, HUE 2 und den Kraken-Pumpenring. Die Controller melden selbst, was an welchem Kanal steckt, z. B. „3 × F120 RGB Core“. AleRGB legt daraus automatisch die richtigen Geräte mit der passenden LED-Anzahl an. NZXT CAM und OpenRGB werden dafür nicht gebraucht.
 
-### Einrichtung (einmalig)
-1. Den **PawnIO-Treiber** von [pawnio.eu](https://pawnio.eu/) installieren. Er ist signiert und Open Source und wird auch von OpenRGB und FanControl genutzt.
-2. In AleRGB **Lüfter → „Lüftersteuerung starten“** klicken und die Windows-Adminabfrage bestätigen.
+### OpenRGB läuft unsichtbar mit
+- AleRGB **findet** eine vorhandene OpenRGB-Installation selbst und **startet sie im Hintergrund**.
+- Ist OpenRGB noch nicht installiert, kann AleRGB es über **„OpenRGB installieren“** per Windows-winget einrichten, z. B. im Scanner oder unter *Integrationen*.
+- Jeder ARGB-Anschluss am Mainboard ist jetzt ein **eigenes Gerät** im Layout.
 
-Nur ein kleines Hilfsprogramm läuft dabei mit Adminrechten. Es basiert auf [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor). AleRGB selbst bleibt ein normales Programm.
+### Gut zu wissen
+ARGB-Anschlüsse können technisch nicht melden, wie viele LEDs angeschlossen sind. Das kann kein Programm, auch SignalRGB und OpenRGB nicht. Deshalb gibt es dafür den Assistenten. Nur NZXT-Controller (und wenige andere Hersteller-Controller) erkennen ihr Zubehör selbst.
 
 ### Installation
-**`AleRGB-Setup-1.5.0.exe`** herunterladen und ausführen. Die Installation aktualisiert eine vorhandene Version.
+**`AleRGB-Setup-1.6.0.exe`** herunterladen und ausführen. Die Installation aktualisiert eine vorhandene Version.
 > Windows SmartScreen warnt, weil das Programm nicht signiert ist: **Weitere Informationen → Trotzdem ausführen**.

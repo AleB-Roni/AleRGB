@@ -92,13 +92,13 @@ class NollieController {
   async close() { try { await this.dev.close(); } catch {} }
 }
 
-const DEFAULT_CHANNELS = Array.from({ length: 8 }, (_, i) => ({ name: `Kanal ${i + 1}`, leds: i < 3 ? 16 : 0, kind: i < 3 ? 'ring' : 'strip', fans: 1 }));
+const DEFAULT_CHANNELS = Array.from({ length: 8 }, (_, i) => ({ name: `Kanal ${i + 1}`, leds: 0, kind: 'ring', fans: 1 }));
 
 class NollieDriver extends Driver {
   static meta = {
     id: 'nollie', name: 'Nollie ARGB', vendor: 'Nollie',
     description: 'Nollie 8 / 8 v2 / Prism 8 / Nollie 1 ARGB-Controller – direkt per USB, ohne OpenRGB oder Nollie-Software. Jeder Kanal erscheint als eigenes Gerät im Layout.',
-    help: 'Trage pro Kanal ein, wie viele LEDs angeschlossen sind (bei mehreren Lüftern in Reihe die Summe, z.B. 3 × 16 = 48) und wähle „Lüfter-Ring“ mit der Anzahl Lüfter. Die LED-Zahl steht im Datenblatt deiner Lüfter/Strips. Wichtig: SignalRGB, die Nollie-Software und den Nollie-Treiber in OpenRGB schließen bzw. deaktivieren – nur ein Programm darf den Controller ansteuern.',
+    help: 'Am einfachsten: Auf der Geräte-Seite „Anschlüsse scannen“ – der Assistent lässt jeden Kanal leuchten und stellt die LED-Anzahl ein. Alternativ hier pro Kanal eintragen, wie viele LEDs angeschlossen sind (bei mehreren Lüftern in Reihe die Summe, z.B. 3 × 16 = 48) und wähle „Lüfter-Ring“ mit der Anzahl Lüfter. Die LED-Zahl steht im Datenblatt deiner Lüfter/Strips. Wichtig: SignalRGB, die Nollie-Software und den Nollie-Treiber in OpenRGB schließen bzw. deaktivieren – nur ein Programm darf den Controller ansteuern.',
     defaultEnabled: true,
     fields: [{ key: 'channels', label: 'Kanäle', type: 'channels', default: DEFAULT_CHANNELS, max: 126 }],
   };
@@ -149,6 +149,26 @@ class NollieDriver extends Driver {
   channelConfig() {
     const c = Array.isArray(this.config.channels) ? this.config.channels : DEFAULT_CHANNELS;
     return Array.from({ length: 8 }, (_, i) => ({ ...DEFAULT_CHANNELS[i], ...(c[i] || {}) }));
+  }
+  // ---------------- Anschluss-Scanner ----------------
+  ports() {
+    const out = []; const cfg = this.channelConfig();
+    (this.ctrls || []).forEach((c, ci) => { for (let ch = 0; ch < c.model.channels; ch++) {
+      const k = cfg[ch];
+      out.push({ id: `nollie:${ci}:${ch}`, driver: 'nollie', controller: c.model.name, name: `Kanal ${ch + 1}`, leds: Number(k.leds) || 0, max: c.model.max, kind: k.kind === 'strip' ? 'strip' : 'ring', fans: k.fans || 1, label: /^Kanal \d+$/.test(k.name || '') ? '' : k.name || '' });
+    } });
+    return out;
+  }
+  _port(id) { const [, ci, ch] = id.split(':').map(Number); const c = (this.ctrls || [])[ci]; if (!c) throw new Error('Anschluss nicht gefunden'); return { c, ch }; }
+  async portBegin(id) { const { c } = this._port(id); return { max: c.model.max }; }
+  async portShow(id, colors) { const { c, ch } = this._port(id); c.frame[ch] = colors.subarray(0, c.model.max * 3); c.dirty = true; }
+  async portEnd(id, result) {
+    const { c, ch } = this._port(id);
+    c.frame[ch] = new Uint8Array(c.model.max * 3); c.dirty = true; // Testbild löschen
+    if (!result) return;
+    const chans = this.channelConfig();
+    chans[ch] = { ...chans[ch], leds: result.leds, kind: result.kind === 'strip' ? 'strip' : 'ring', fans: result.fans || 1, name: result.name || `Kanal ${ch + 1}` };
+    this.emit('saveConfig', { channels: chans }, { restart: true });
   }
   async stop() {
     clearInterval(this.timer);

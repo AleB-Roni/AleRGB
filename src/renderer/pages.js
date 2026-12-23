@@ -18,6 +18,7 @@ Pages.devices = {
       h('div.spacer'),
       h('div.chips', [h('span.chip', [h('b', String(devs.length)), ' Geräte']), h('span.chip', [h('b', String(leds)), ' LEDs']), h('span.chip', [h('b', String(activeDrivers)), ' Treiber aktiv'])]),
       h('button.btn', { onclick: () => act(() => api('drivers:rescan'), 'Suche neu gestartet …'), html: icon('refresh') + 'Neu suchen' }),
+      h('button.btn.primary', { onclick: () => Scanner.open(), html: icon('search') + 'Anschlüsse scannen' }),
     ]));
     if (!devs.length) {
       root.appendChild(h('div.card.empty', [
@@ -25,7 +26,8 @@ Pages.devices = {
         h('h2', 'Noch keine Geräte gefunden'),
         h('p', 'AleRGB verbindet sich mit OpenRGB, Razer Synapse, Corsair iCUE, Logitech G HUB, SteelSeries GG sowie WLED, Hue, Nanoleaf, Govee und Yeelight. Prüfe die Integrationen oder lass den Kompatibilitäts-Check laufen.'),
         h('div.row', { style: { justifyContent: 'center' } }, [
-          h('button.btn.primary', { onclick: () => App.go('diagnostics'), html: icon('activity') + 'Kompatibilitäts-Check' }),
+          h('button.btn.primary', { onclick: () => Scanner.open(), html: icon('search') + 'Anschlüsse scannen' }),
+          h('button.btn', { onclick: () => App.go('diagnostics'), html: icon('activity') + 'Kompatibilitäts-Check' }),
           h('button.btn', { onclick: () => App.go('integrations'), html: icon('plug') + 'Integrationen' }),
           h('button.btn', { onclick: () => act(() => api('driver:update', 'simulator', { enabled: true }), 'Demo-Geräte aktiviert'), html: icon('sparkles') + 'Demo-Geräte aktivieren' }),
         ]),

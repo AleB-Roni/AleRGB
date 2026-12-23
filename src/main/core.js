@@ -38,10 +38,20 @@ class Core extends EventEmitter {
       const cfg = this.driverConfig(D.meta);
       if (opts.demo && D.meta.id === 'simulator') cfg.enabled = true;
       const drv = new D(cfg, this.log);
-      drv.on('changed', () => this._devicesChanged());
+      this._wire(drv);
       this.drivers.set(D.meta.id, drv);
       if (cfg.enabled) this._startDriver(drv);
     }
+  }
+  /** Treiber dürfen eigene Einstellungen speichern (z.B. Ergebnis des Anschluss-Scanners) */
+  _wire(drv) {
+    drv.on('changed', () => this._devicesChanged());
+    drv.on('saveConfig', (patch, opts = {}) => {
+      const id = drv.constructor.meta.id; const all = this.config.get('drivers');
+      all[id] = { ...this.driverConfig(drv.constructor.meta), ...patch }; this.config.set('drivers', all);
+      Object.assign(drv.config, patch);
+      if (opts.restart) setTimeout(() => this.restartDriver(id).catch(() => {}), 50);
+    });
   }
   _startDriver(drv) {
     drv.setStatus('connecting', 'Startet …');
@@ -59,7 +69,7 @@ class Core extends EventEmitter {
     await old.stop().catch(() => {}); old.removeAllListeners();
     const cfg = this.driverConfig(D.meta);
     const drv = new D(cfg, this.log);
-    drv.on('changed', () => this._devicesChanged());
+    this._wire(drv);
     this.drivers.set(id, drv);
     if (cfg.enabled) this._startDriver(drv); else drv.setStatus('disabled', 'Deaktiviert');
     this._devicesChanged();
@@ -116,6 +126,44 @@ class Core extends EventEmitter {
   }
   identifyDevice(id) { this.identify.set(id, Date.now() + 3000); }
   _devicesChanged() { clearTimeout(this._dc); this._dc = setTimeout(() => this.emit('state'), 50); }
+
+  // ---------------- Anschluss-Scanner ----------------
+  /** Alle Anschlüsse aller Treiber: automatisch erkannte (NZXT) und einstellbare (Mainboard-ARGB, Nollie) */
+  scanPorts() {
+    const ports = [];
+    for (const d of this.drivers.values()) if (d.config.enabled && typeof d.ports === 'function') { try { ports.push(...d.ports()); } catch {} }
+    const orgb = this.drivers.get('openrgb');
+    return { ports, openrgb: { status: orgb.status, message: orgb.message, notInstalled: !!orgb.notInstalled, enabled: orgb.config.enabled } };
+  }
+  async scanBegin(portId) {
+    const drv = this.drivers.get(portId.split(':')[0]);
+    if (this.scan && this.scan.portId !== portId) await this.scanEnd(this.scan.portId, null);
+    const r = await drv.portBegin(portId);
+    this.scan = { portId, drv, max: r.max, t0: Date.now() };
+    return r;
+  }
+  /** Testbild: 'find' = Lauflicht über alle LEDs, 'count' = die ersten n LEDs hell, LED n rot markiert */
+  async scanShow(portId, opts) {
+    const s = this.scan; if (!s || s.portId !== portId) return;
+    s.opts = opts;
+  }
+  _scanFrame() {
+    const s = this.scan; if (!s || !s.opts) return;
+    const n = s.max, buf = new Uint8Array(n * 3), t = (Date.now() - s.t0) / 1000;
+    if (s.opts.mode === 'find') {
+      for (let i = 0; i < n; i++) { const on = (Math.floor(t * 4) % 2) === 0; const hue = (i / 12 + t * 0.5) % 1; const c = hsvRgb(hue); buf.set(on ? c : c.map((v) => v * 0.15), i * 3); }
+    } else {
+      const k = Math.max(0, Math.min(n, s.opts.n | 0));
+      for (let i = 0; i < k; i++) buf.set(i === k - 1 ? [255, 0, 0] : i % 10 === 9 ? [0, 120, 255] : [200, 200, 200], i * 3);
+    }
+    s.drv.portShow(s.portId, buf).catch(() => {});
+  }
+  async scanEnd(portId, result) {
+    const s = this.scan; if (!s || s.portId !== portId) return;
+    this.scan = null;
+    await s.drv.portEnd(portId, result);
+    this.emit('state');
+  }
 
   // ---------------- Effekte ----------------
   setEffect(spec) {
@@ -209,7 +257,9 @@ class Core extends EventEmitter {
     const o = [0, 0, 0];
     const now = Date.now();
     this.lastColors = this.lastColors || new Map();
+    if (this.scan) this._scanFrame();
     for (const dev of this.allDevices()) {
+      if (this.scan && dev.driver === this.scan.drv.constructor.meta.id) continue; // Testbild hat Vorrang
       const s = this.deviceSettings(dev);
       let buf = this.frameBuffers.get(dev.id);
       if (!buf || buf.length !== dev.ledCount * 3) { buf = new Uint8Array(dev.ledCount * 3); this.frameBuffers.set(dev.id, buf); }
@@ -291,5 +341,6 @@ class Core extends EventEmitter {
     };
   }
 }
+function hsvRgb(h) { const i = Math.floor(h * 6), f = h * 6 - i, q = 1 - f; return [[1, f, 0], [q, 1, 0], [0, 1, f], [0, q, 1], [f, 0, 1], [1, 0, q]][i % 6].map((v) => Math.round(v * 255)); }
 function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
 module.exports = Core;

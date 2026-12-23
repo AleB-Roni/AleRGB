@@ -37,6 +37,7 @@ Mit `npm run demo` startet die App mit virtuellen Demo-Geräten. `npm run dist` 
 | **Automatik** | Autostart, Tray-Betrieb, Licht aus bei Sperre/Standby/Beenden, globale Hotkeys |
 | **NZXT Kraken** | Eigene Bilder und GIFs aufs Pumpen-Display (mit Zuschnitt und Vorschau), **GIF-Browser** mit GIPHY-Suche und Links von GIPHY, Tenor und Imgur, Display-Helligkeit und -Ausrichtung, Temperatur-Anzeige, Profile für Pumpe und Lüfter (Leise/Ausgewogen/Leistung/Fest) sowie Live-Werte für Temperatur und Drehzahl. NZXT CAM wird dafür nicht gebraucht. |
 | **Lüfter** | Mainboard-Lüfter (CPU_FAN, SYS_FAN …) nach CPU-, GPU- oder Wassertemperatur regeln, mit ziehbarem Kurveneditor, festem Wert oder BIOS-Steuerung. Läuft über ein kleines Hilfsprogramm mit Adminrechten (LibreHardwareMonitor + PawnIO-Treiber), mit Sicherheitsregeln: Notlauf auf 100 % und automatische Rückgabe an das BIOS. |
+| **Anschluss-Scanner** | Findet alle RGB-Anschlüsse im PC. NZXT-Controller melden ihre Lüfter selbst und werden automatisch eingerichtet. Für ARGB-Anschlüsse am Mainboard und am Nollie lässt der Assistent jeden Anschluss leuchten, und du stellst per Regler die LED-Anzahl ein. OpenRGB wird dabei automatisch im Hintergrund gestartet und konfiguriert. |
 | **Diagnose** | Erkennt RGB-Hardware über die USB-Hersteller-ID und störende RGB-Software und gibt konkrete Tipps |
 
 ### Hotkeys
@@ -54,6 +55,7 @@ Mit `npm run demo` startet die App mit virtuellen Demo-Geräten. `npm run dist` 
 | **WLED** | ESP-LED-Controller | Wird automatisch gefunden (mDNS) |
 | **Philips Hue** | Farblampen über die Bridge | Bridge per Knopfdruck koppeln |
 | **Nanoleaf** | Shapes, Canvas, Elements, Lines und Light Panels (jedes Panel einzeln) | Koppeln über den Power-Knopf |
+| **NZXT RGB** | NZXT RGB Controller (wird mit der Kraken Elite geliefert), RGB & Fan Controller, Smart Device V2, HUE 2, Kraken-Pumpenring. Angeschlossene NZXT-Lüfter und -Strips werden automatisch erkannt. | Nichts, nur NZXT CAM beenden |
 | **Nollie** | Nollie 8 / 8 v2 / Prism 8 / Nollie 1 ARGB-Controller (direkt per USB, jeder Kanal einzeln) | Nichts, nur SignalRGB bzw. die Nollie-Software beenden |
 | **NZXT Kraken** | Kraken X53/X63/X73 (Pumpe), Z53/Z63/Z73, 2023, 2023 Elite, 2024 Elite RGB und 2024 Plus (Pumpe, Lüfter und Display) | Nichts, nur NZXT CAM beenden |
 | **Govee** | LAN-fähige Strips und Lampen | „LAN Control“ in der Govee-App aktivieren |

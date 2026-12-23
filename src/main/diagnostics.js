@@ -18,7 +18,7 @@ const VENDORS = {
   '1462': { name: 'MSI (Mystic Light)', route: 'OpenRGB (MSI Center Mystic Light deaktivieren)', drivers: ['openrgb'] },
   '048D': { name: 'ITE (Gigabyte RGB Fusion / diverse Mainboards & Tastaturen)', route: 'OpenRGB', drivers: ['openrgb'] },
   '26CE': { name: 'ASRock (Polychrome)', route: 'OpenRGB', drivers: ['openrgb'] },
-  '1E71': { name: 'NZXT', route: 'Kraken-Wasserkühlung: AleRGB-Seite „NZXT Kraken“ (direkt, ohne CAM). Andere NZXT-RGB-Geräte: OpenRGB. NZXT CAM jeweils beenden', drivers: ['openrgb', 'kraken'] },
+  '1E71': { name: 'NZXT', route: 'Direkt in AleRGB: Kraken (Seite „NZXT Kraken“) und NZXT RGB/Fan Controller, Smart Device, HUE 2 (Treiber „NZXT RGB“, Lüfter werden automatisch erkannt). NZXT CAM beenden', drivers: ['nzxt', 'kraken'] },
   '2516': { name: 'Cooler Master', route: 'OpenRGB', drivers: ['openrgb'] },
   '1E7D': { name: 'ROCCAT / Turtle Beach', route: 'OpenRGB', drivers: ['openrgb'] },
   '10F5': { name: 'Turtle Beach', route: 'OpenRGB', drivers: ['openrgb'] },
