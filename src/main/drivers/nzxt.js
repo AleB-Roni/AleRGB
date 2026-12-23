@@ -48,6 +48,10 @@ const MODELS = {
   0x2014: ['NZXT Kraken X', 3, 'legacy', ['RGB-Anschluss', 'Pumpen-Ring', 'Pumpen-Logo']],
   0x3012: ['NZXT Kraken 2024 Elite RGB', 2, 'legacy'],
   0x3014: ['NZXT Kraken 2024 Plus', 1, 'plus', ['Lüfter']],
+  // Kraken Z / 2023 / Elite: RGB-Anschluss für Lüfter am Pumpenkopf (wie Kanal „external“ der Kraken Z in liquidctl)
+  0x3008: ['NZXT Kraken Z', 1, 'legacy', ['RGB-Anschluss (Lüfter)']],
+  0x300c: ['NZXT Kraken Elite', 1, 'legacy', ['RGB-Anschluss (Lüfter)']],
+  0x300e: ['NZXT Kraken 2023', 1, 'legacy', ['RGB-Anschluss (Lüfter)']],
 };
 // Zubehör-ID → [Name, LEDs, Art]  (Art: fan = Lüfter-Ring, strip = Leiste, ring = Pumpenring, logo)
 const ACCESSORIES = {
@@ -149,7 +153,7 @@ class NzxtController {
 class NzxtDriver extends Driver {
   static meta = {
     id: 'nzxt', name: 'NZXT RGB', vendor: 'NZXT',
-    description: 'NZXT RGB Controller (z.B. zur Kraken Elite), RGB & Fan Controller, Smart Device V2, HUE 2 und Kraken-Pumpenring – direkt per USB. Angeschlossene NZXT-Lüfter und -Strips werden automatisch erkannt.',
+    description: 'RGB-Lüfter an der Kraken (Z, 2023, Elite), NZXT RGB Controller, RGB & Fan Controller, Smart Device V2, HUE 2 und Kraken-Pumpenring – direkt per USB. Angeschlossene NZXT-Lüfter und -Strips werden automatisch erkannt.',
     help: 'Einfach einstecken – AleRGB erkennt die angeschlossenen NZXT-Lüfter (F120/F140 RGB, RGB Core, Aer RGB …) und HUE-2-Strips selbst. NZXT CAM dabei beenden, sonst überschreibt es die Farben. Lüfter von Fremdherstellern melden sich nicht und erscheinen als „unbekanntes Zubehör“ mit 8 LEDs.',
     defaultEnabled: true,
     fields: [{ key: 'variant', label: 'Übertragungsart (nur ändern, wenn die Farben nicht übernommen werden)', type: 'select', options: [{ value: 'auto', label: 'Automatisch' }, { value: 'openrgb', label: 'Variante A (wie OpenRGB)' }, { value: 'liquidctl', label: 'Variante B (wie liquidctl)' }], default: 'auto' }],
@@ -184,22 +188,34 @@ class NzxtDriver extends Driver {
     for (const info of found) {
       const ctrl = new NzxtController(info, MODELS[info.productId], this.log);
       const v = this.config.variant || 'auto';
-      ctrl.applyByte = v === 'liquidctl' || (v === 'auto' && (info.productId === 0x2012 || info.productId === 0x2021)) ? 0x08 : 0x28;
+      // Variante B (0x08) wie liquidctl bei RGB Controller 2023 und allen Kraken; sonst wie OpenRGB (0x28)
+      const bFamily = [0x2012, 0x2021, 0x2007, 0x2014, 0x3008, 0x300c, 0x300e].includes(info.productId);
+      ctrl.applyByte = v === 'liquidctl' || (v === 'auto' && bFamily) ? 0x08 : 0x28;
+      ctrl.index = this.ctrls.length;
       try { await ctrl.open(); } catch (e) { this.log('warn', `${ctrl.name}: belegt (${e.message}) – läuft NZXT CAM?`); continue; }
       let r; try { r = await ctrl.detect(); } catch (e) { this.log('warn', `${ctrl.name}: ${e.message}`); await ctrl.close(); continue; }
       this.ctrls.push(ctrl);
       const serial = info.serialNumber || info.path.slice(-12);
+      ctrl.serial = serial;
+      const manual = this.config.manual || {};
       r.accessories.forEach((items, ch) => {
+        // Meldet der Anschluss nichts (z.B. Fremdlüfter), gilt die im Scanner eingestellte LED-Anzahl
+        const m = manual[`${serial}:${ch}`];
+        if (!items.length && m && m.leds > 0) {
+          const fans = m.kind === 'strip' ? 0 : Math.max(1, m.fans || 1);
+          items = fans ? Array.from({ length: fans }, (_, i) => ({ name: 'Lüfter', leds: i === fans - 1 ? m.leds - Math.floor(m.leds / fans) * (fans - 1) : Math.floor(m.leds / fans), kind: 'fan' })) : [{ name: 'LED-Strip', leds: m.leds, kind: 'strip' }];
+          items.manual = m;
+        }
         if (!items.length) return;
         const lay = channelLayout(items);
         const label = ctrl.channelNames ? ctrl.channelNames[ch] : `Kanal ${ch + 1}`;
         const summary = summarize(items);
         const ring = items.every((a) => a.kind === 'ring' || a.kind === 'logo');
         const dev = new NzxtChannel({
-          id: `nzxt:${serial}:${ch}`, name: `${summary} (${label})`, vendor: ctrl.name,
+          id: `nzxt:${serial}:${ch}`, name: items.manual ? (items.manual.name || `${label} · ${ctrl.name}`) : `${summary} (${label})`, vendor: ctrl.name,
           type: ring ? 'cooler' : lay.fans ? 'fan' : 'ledstrip', driver: 'nzxt', leds: lay.leds.slice(0, 40),
           aspect: lay.fans ? lay.segments : null, maxFps: 30,
-          info: { kanal: ch + 1, zubehör: items.map((a) => a.name), firmware: r.fw, automatischErkannt: true },
+          info: { kanal: ch + 1, zubehör: items.map((a) => a.name), firmware: r.fw, automatischErkannt: !items.manual },
         });
         dev.ctrl = ctrl; dev.channel = ch;
         this.devices.set(dev.id, dev);
@@ -219,7 +235,7 @@ class NzxtDriver extends Driver {
   async diagnose() {
     const out = [];
     if (this.cam && this.cam.length) out.push({ level: 'error', text: `NZXT CAM läuft (${this.cam.join(', ')}) und überschreibt die NZXT-Farben. Unter Integrationen → NZXT RGB „NZXT CAM beenden“ klicken und in CAM „Mit Windows starten“ ausschalten.` });
-    const unknown = (this.seen || []).filter((d) => !d.bekannt && !/^0x30|^0x200[7]|^0x2014/.test(d.pid));
+    const unknown = (this.seen || []).filter((d) => !d.bekannt);
     if (unknown.length) out.push({ level: 'warn', text: `NZXT-Gerät(e) gefunden, die AleRGB noch nicht kennt: ${unknown.map((d) => `${d.pid} ${d.product}`).join(', ')}. Bitte „Diagnose kopieren“ und an den Entwickler schicken.` });
     for (const c of this.ctrls || []) out.push({ level: 'info', text: `${c.name} (PID 0x${c.info.productId.toString(16)}, Firmware ${c.fw || '?'}): Zubehör-Antwort ${c.raw ? 'erhalten' : 'FEHLT'} · ${c.frames || 0} Farb-Frames gesendet · ${c.errors || 0} Fehler${c.lastError ? ' (' + c.lastError + ')' : ''}` });
     return out;
@@ -228,14 +244,26 @@ class NzxtDriver extends Driver {
   report() {
     return { cam: this.cam, hid: this.seen, controllers: (this.ctrls || []).map((c) => ({ name: c.name, pid: '0x' + c.info.productId.toString(16), usagePage: c.info.usagePage, fw: c.fw, protocol: c.protocol, raw: c.raw, accessories: c.accessories.map((a) => a.map((x) => x.name)), frames: c.frames || 0, errors: c.errors || 0, lastError: c.lastError || null, applyByte: '0x' + c.applyByte.toString(16) })) };
   }
-  /** Für den Anschluss-Scanner: alle Kanäle inkl. leerer */
+  /** Für den Anschluss-Scanner: erkannte Kanäle automatisch, stumme Kanäle zum manuellen Einrichten */
   ports() {
-    const out = [];
-    for (const c of this.ctrls || []) c.accessories.forEach((items, ch) => out.push({
-      id: `nzxt:${c.info.path}:${ch}`, driver: 'nzxt', controller: c.name, name: c.channelNames ? c.channelNames[ch] : `Kanal ${ch + 1}`,
-      auto: true, leds: items.reduce((a, x) => a + x.leds, 0), detected: items.map((a) => a.name),
-    }));
+    const out = []; const manual = this.config.manual || {};
+    for (const c of this.ctrls || []) c.accessories.forEach((items, ch) => {
+      const name = c.channelNames ? c.channelNames[ch] : `Kanal ${ch + 1}`;
+      if (items.length) out.push({ id: `nzxt:${c.index}:${ch}`, driver: 'nzxt', controller: c.name, name, auto: true, leds: items.reduce((a, x) => a + x.leds, 0), detected: items.map((a) => a.name) });
+      else { const m = manual[`${c.serial}:${ch}`] || {}; out.push({ id: `nzxt:${c.index}:${ch}`, driver: 'nzxt', controller: c.name, name, auto: false, leds: m.leds || 0, max: 40, kind: m.kind || 'ring', fans: m.fans || 1, label: m.name || '' }); }
+    });
     return out;
+  }
+  _port(id) { const [, ci, ch] = id.split(':').map(Number); const c = (this.ctrls || [])[ci]; if (!c) throw new Error('Anschluss nicht gefunden'); return { c, ch }; }
+  async portBegin(id) { this._port(id); return { max: 40 }; }
+  async portShow(id, colors) { const { c, ch } = this._port(id); c.frame[ch] = colors.subarray(0, 120); c.dirty = true; }
+  async portEnd(id, result) {
+    const { c, ch } = this._port(id);
+    c.frame[ch] = new Uint8Array(120); c.dirty = true;
+    if (!result) return;
+    const manual = { ...(this.config.manual || {}) };
+    manual[`${c.serial}:${ch}`] = { leds: Math.min(40, result.leds), kind: result.kind, fans: result.fans, name: result.name };
+    this.emit('saveConfig', { manual }, { restart: true });
   }
   async stop() {
     clearInterval(this.timer); clearInterval(this.camTimer);
