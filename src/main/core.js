@@ -46,7 +46,11 @@ class Core extends EventEmitter {
   /** Treiber dürfen eigene Einstellungen speichern (z.B. Ergebnis des Anschluss-Scanners) */
   _wire(drv) {
     drv.restart = () => this.restartDriver(drv.constructor.meta.id).catch(() => {});
-    drv.on('changed', () => this._devicesChanged());
+    drv.on('changed', () => {
+      const st = `${drv.status}|${drv.message}|${drv.devices.size}`;
+      if (st !== drv._lastLogged) { drv._lastLogged = st; this.log('debug', `[${drv.constructor.meta.name}] Status: ${drv.status} · ${drv.devices.size} Gerät(e) · ${drv.message || ''}`); }
+      this._devicesChanged();
+    });
     drv.on('saveConfig', (patch, opts = {}) => {
       const id = drv.constructor.meta.id; const all = this.config.get('drivers');
       all[id] = { ...this.driverConfig(drv.constructor.meta), ...patch }; this.config.set('drivers', all);
@@ -90,7 +94,12 @@ class Core extends EventEmitter {
   allDevices() { const out = []; for (const d of this.drivers.values()) for (const dev of d.devices.values()) out.push(dev); return out; }
   deviceSettings(dev) {
     const all = this.config.get('devices');
-    if (!all[dev.id]) { all[dev.id] = { enabled: true, brightness: 100, rect: null, override: null }; this.config.save(); }
+    if (!all[dev.id]) {
+      // Einstellungen von einer früheren Geräte-ID übernehmen (z.B. nach Umstellung auf stabile OpenRGB-IDs)
+      const prev = (dev.legacyIds || []).find((x) => all[x]);
+      all[dev.id] = prev ? { ...all[prev] } : { enabled: true, brightness: 100, rect: null, override: null };
+      this.config.save();
+    }
     const s = all[dev.id];
     if (!s.rect) { s.rect = this._autoRect(dev); this.config.save(); }
     return s;

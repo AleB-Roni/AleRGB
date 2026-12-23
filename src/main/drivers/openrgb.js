@@ -81,7 +81,7 @@ class OpenRGBClient {
     return new Promise((resolve, reject) => {
       const s = net.createConnection({ host, port });
       s.setNoDelay(true);
-      const to = setTimeout(() => { s.destroy(); reject(new Error('Zeitüberschreitung')); }, 2500);
+      const to = setTimeout(() => { s.destroy(); reject(new Error('Zeitüberschreitung')); }, 5000);
       s.once('connect', () => { clearTimeout(to); this.sock = s; resolve(); });
       s.once('error', (e) => { clearTimeout(to); reject(e); });
       s.on('data', (d) => this._data(d));
@@ -160,6 +160,14 @@ async function findOpenRGB(configured) {
   for (const p of candidatePaths()) if (fs.existsSync(p)) return p;
   return regInstallLocation();
 }
+/** Wann AleRGB OpenRGB zuletzt gestartet hat – gilt für alle Treiber-Instanzen (auch nach Neustarts) */
+const LAUNCH = { at: 0 };
+function launchOnce(drv, exe) { LAUNCH.at = Date.now(); drv.log('info', 'Starte OpenRGB im Hintergrund: ' + exe); drv.launch(exe, !!drv.config.admin); }
+/** Anzahl laufender OpenRGB.exe */
+function openrgbProcesses() {
+  if (process.platform !== 'win32') return Promise.resolve(0);
+  return new Promise((res) => execFile('tasklist', ['/FI', 'IMAGENAME eq OpenRGB.exe', '/fo', 'csv', '/nh'], { windowsHide: true }, (e, out) => res((String(out || '').match(/"OpenRGB\.exe"/gi) || []).length)));
+}
 function run(cmd, args, timeout = 600000) {
   return new Promise((res) => execFile(cmd, args, { windowsHide: true, timeout, maxBuffer: 8 << 20 }, (e, out, err) => res({ ok: !e, out: String(out || '') + String(err || '') })));
 }
@@ -184,33 +192,54 @@ class OpenRGBDriver extends Driver {
     this._loop();
   }
   async _loop() {
-    let launched = false;
-    while (!this.stopped) {
-      try {
-        await this._connect();
-        return;
-      } catch (e) {
-        if (!launched && this.config.autoLaunch !== false && process.platform === 'win32') {
-          launched = true;
-          const exe = await findOpenRGB(this.config.exePath);
-          if (exe) {
-            this.exe = exe;
-            this.log('info', 'Starte OpenRGB im Hintergrund: ' + exe);
-            this.launch(exe, !!this.config.admin);
-            this.setStatus('connecting', 'OpenRGB wird im Hintergrund gestartet …');
-            // OpenRGB braucht beim Start einige Sekunden für die Geräteerkennung
-            for (let i = 0; i < 12 && !this.stopped; i++) { await sleep(2500); try { await this._connect(); return; } catch {} }
-            continue;
+    if (this.looping) return; // nur eine Verbindungsschleife pro Treiber
+    this.looping = true;
+    try {
+      while (!this.stopped) {
+        try { await this._connect(); return; }
+        catch (e) {
+          if (this.config.autoLaunch !== false && process.platform === 'win32') {
+            const exe = await findOpenRGB(this.config.exePath);
+            if (!exe) this.notInstalled = true;
+            else {
+              this.exe = exe; this.notInstalled = false;
+              const running = await openrgbProcesses();
+              const recent = Date.now() - LAUNCH.at < 90000; // gerade erst gestartet/aufgeräumt → nur warten
+              if (running > 1 && !recent) {
+                // Mehrere Instanzen streiten sich um die Geräte → alle beenden, genau eine neu starten
+                LAUNCH.at = Date.now(); // sperrt sofort weitere Starts (auch aus parallel neu gestarteten Treibern)
+                this.log('warn', `${running} OpenRGB-Instanzen gefunden – räume auf und starte eine neu`);
+                this.setStatus('connecting', `${running} OpenRGB-Instanzen liefen gleichzeitig – starte sauber neu …`);
+                await run('taskkill', ['/IM', 'OpenRGB.exe', '/F'], 20000); await sleep(1500);
+                if (!this.stopped) launchOnce(this, exe);
+                else LAUNCH.at = 0; // Aufräumen wurde unterbrochen → nächster Treiber darf sofort starten
+              } else if (running >= 1) {
+                // läuft schon – vermutlich noch in der Geräteerkennung: warten statt neu starten
+                this.setStatus('connecting', 'OpenRGB läuft und erkennt noch Geräte (kann bis zu 60 s dauern) …');
+              } else if (!recent) {
+                launchOnce(this, exe);
+                this.setStatus('connecting', 'OpenRGB wird im Hintergrund gestartet …');
+              }
+              if (await this._waitConnect(90000)) return;
+              continue;
+            }
           }
-          this.notInstalled = true;
+          this.setStatus(this.notInstalled ? 'setup' : 'error', this.notInstalled
+            ? 'OpenRGB ist nicht installiert – für Mainboard-, RAM- und GPU-RGB „OpenRGB installieren“ klicken.'
+            : `Kein OpenRGB-Server auf ${this.config.host}:${this.config.port} (${e.code || e.message}). Neuer Versuch in 5 s.`);
+          await sleep(this.notInstalled ? 15000 : 5000);
         }
-        this.setStatus(this.notInstalled ? 'setup' : 'error', this.notInstalled
-          ? 'OpenRGB ist nicht installiert – für Mainboard-, RAM- und GPU-RGB „OpenRGB installieren“ klicken.'
-          : `Kein OpenRGB-Server auf ${this.config.host}:${this.config.port} (${e.code || e.message}). Neuer Versuch in 5 s.`);
-        await sleep(this.notInstalled ? 15000 : 5000);
       }
-    }
+    } finally { this.looping = false; }
   }
+  /** Wiederholt die Verbindung, bis OpenRGB antwortet (oder die Zeit abläuft) */
+  async _waitConnect(ms) {
+    const end = Date.now() + ms;
+    while (!this.stopped && Date.now() < end) { await sleep(3000); try { await this._connect(); return true; } catch {} }
+    return false;
+  }
+  /** Liste neu einlesen, ohne OpenRGB neu zu starten („Neu suchen“) */
+  async refresh() { if (this.client) return this._enumerate(); return this._loop(); }
   /** Startet OpenRGB unsichtbar – optional mit Adminrechten (UAC), damit SMBus-Geräte (Mainboard, RAM) gefunden werden */
   launch(exe, admin) {
     try {
@@ -230,6 +259,7 @@ class OpenRGBDriver extends Driver {
       this.clearDevices();
       await run('taskkill', ['/IM', 'OpenRGB.exe', '/F'], 20000);
       await sleep(1500);
+      LAUNCH.at = 0; // sofortiger Neustart erlaubt
       // Der anschließende Treiber-Neustart (wegen admin: true) startet OpenRGB genau einmal mit Adminrechten
       return { patch: { admin: true }, message: 'OpenRGB wird mit Adminrechten neu gestartet. Mainboard- und RAM-Beleuchtung erscheinen nach etwa 10–20 Sekunden.' };
     }
@@ -265,45 +295,68 @@ class OpenRGBDriver extends Driver {
   }
   zoneKey(ctrl, zi) { return `${(ctrl.serial || ctrl.location || ctrl.name).replace(/\s+/g, '_')}:${zi}`; }
   async _enumerate() {
-    const c = this.client;
-    const n = (await c.request(0, PKT.COUNT)).readUInt32LE(0);
-    this.devices.clear();
-    this.empty = []; this.ctrls = [];
+    // Nicht parallel einlesen; kommt währenddessen eine Änderung, danach noch einmal
+    if (this._enumerating) { this._enumAgain = true; return; }
+    this._enumerating = true;
+    try { do { this._enumAgain = false; await this._enumerateOnce(); } while (this._enumAgain && !this.stopped); }
+    finally { this._enumerating = false; }
+  }
+  async _enumerateOnce() {
+    const c = this.client; if (!c) return;
+    let n;
+    try { n = (await c.request(0, PKT.COUNT, undefined, 8000)).readUInt32LE(0); }
+    catch (e) { this.log('warn', 'OpenRGB antwortet nicht (Geräteliste) – behalte bisherige Geräte'); return; }
+    const devices = new Map(); const empty = []; const ctrls = []; const seenBase = new Map();
     const shapes = this.config.zones || {};
+    let failed = 0;
     for (let i = 0; i < n; i++) {
-      const data = await c.request(i, PKT.DATA, this.proto > 0 ? u32(this.proto) : Buffer.alloc(0), 5000);
-      const ctrl = parseController(data, this.proto);
-      ctrl.index = i; this.ctrls.push(ctrl);
-      const base = (ctrl.serial || ctrl.location || ctrl.name).replace(/\s+/g, '_');
+      let ctrl;
+      try { ctrl = parseController(await c.request(i, PKT.DATA, this.proto > 0 ? u32(this.proto) : Buffer.alloc(0), 10000), this.proto); }
+      catch (e) {
+        // Einzelnes Gerät antwortet nicht (OpenRGB beschäftigt) → bisherigen Stand dieses Geräts behalten
+        failed++; const old = (this.ctrls || []).find((x) => x.index === i);
+        if (old) { ctrls.push(old); for (const [id, d] of this.devices) if (d.index === i) devices.set(id, d); }
+        continue;
+      }
+      ctrl.index = i; ctrls.push(ctrl);
+      // Stabile ID: Seriennummer/Ort statt Listenposition – bleibt gleich, wenn OpenRGB die Reihenfolge ändert
+      let base = (ctrl.serial || ctrl.location || ctrl.name).replace(/\s+/g, '_');
+      const k = seenBase.get(base) || 0; seenBase.set(base, k + 1); if (k) base += '#' + (k + 1);
+      ctrl.base = base;
       ctrl.zones.forEach((z, zi) => { z.idx = zi; z.resizable = z.min !== z.max && !z.matrix; });
       const fixed = ctrl.zones.filter((z) => !z.resizable && z.count > 0);
       const argb = ctrl.zones.filter((z) => z.resizable && z.count > 0);
-      if (!fixed.length && !argb.length) { this.empty.push(ctrl.name); }
+      if (!fixed.length && !argb.length) empty.push(ctrl.name);
       if (fixed.length || argb.length) c.send(i, PKT.CUSTOM_MODE);
-      if (ctrl.zones.some((z) => z.resizable && z.count === 0)) this.empty.push(`${ctrl.name}: ${ctrl.zones.filter((z) => z.resizable && z.count === 0).map((z) => z.name).join(', ')}`);
+      if (ctrl.zones.some((z) => z.resizable && z.count === 0)) empty.push(`${ctrl.name}: ${ctrl.zones.filter((z) => z.resizable && z.count === 0).map((z) => z.name).join(', ')}`);
       // Feste LEDs (z.B. Onboard-Beleuchtung, Tastatur) als ein Gerät
       if (fixed.length) {
         const sub = { ...ctrl, zones: fixed };
         const hasMatrix = fixed.find((z) => z.matrix);
-        this.devices.set(`openrgb:${base}:${i}`, new OpenRGBDevice({
-          id: `openrgb:${base}:${i}`, name: ctrl.name, vendor: ctrl.vendor || 'OpenRGB', type: TYPES[ctrl.type] || 'other', driver: 'openrgb', leds: ledLayout(sub),
+        const id = `openrgb:${base}`;
+        devices.set(id, new OpenRGBDevice({
+          id, name: ctrl.name, vendor: ctrl.vendor || 'OpenRGB', type: TYPES[ctrl.type] || 'other', driver: 'openrgb', leds: ledLayout(sub),
           aspect: hasMatrix ? hasMatrix.matrix.w / Math.max(1, hasMatrix.matrix.h) / 1.2 : null,
           maxFps: 60, info: { location: ctrl.location, zones: fixed.map((z) => `${z.name} (${z.count})`) },
         }, c, i, fixed));
+        devices.get(id).legacyIds = [`openrgb:${base.replace(/#\d+$/, '')}:${i}`];
       }
       // Jeder ARGB-Anschluss (Größe änderbar) wird ein eigenes Gerät – mit Form aus dem Scan-Assistenten
       for (const z of argb) {
         const shape = shapes[this.zoneKey(ctrl, z.idx)] || {};
         const fans = shape.kind === 'ring' ? Math.max(1, shape.fans || 1) : 0;
         const leds = fans ? fanRings(z.count, fans) : linearLeds(z.count);
-        const id = `openrgb:${base}:${i}:z${z.idx}`;
-        this.devices.set(id, new OpenRGBDevice({
+        const id = `openrgb:${base}:z${z.idx}`;
+        devices.set(id, new OpenRGBDevice({
           id, name: shape.name || `${z.name} · ${ctrl.name}`, vendor: ctrl.vendor || 'OpenRGB', type: fans ? 'fan' : 'ledstrip', driver: 'openrgb', leds,
           aspect: fans || null, maxFps: 60, info: { anschluss: z.name, controller: ctrl.name, leds: z.count },
         }, c, i, [z]));
+        devices.get(id).legacyIds = [`openrgb:${base.replace(/#\d+$/, '')}:${i}:z${z.idx}`];
       }
     }
-    this.setStatus('ok', `${this.devices.size} Gerät(e) über OpenRGB (Protokoll v${this.proto})` + (this.empty.length ? ` · ${this.empty.length} Anschluss/Anschlüsse ohne LED-Anzahl` : ''));
+    // erst jetzt austauschen – vorher verschwindet nichts
+    this.devices = devices; this.ctrls = ctrls; this.empty = empty;
+    this.setStatus('ok', `${devices.size} Gerät(e) über OpenRGB (Protokoll v${this.proto})` + (empty.length ? ` · ${empty.length} Anschluss/Anschlüsse ohne LED-Anzahl` : '') + (failed ? ` · ${failed} Gerät(e) antworteten nicht (alter Stand behalten)` : ''));
     this.emit('changed');
   }
 

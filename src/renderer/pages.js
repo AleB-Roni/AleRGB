@@ -438,6 +438,7 @@ Pages.diagnostics = {
       h('div', [h('h1', 'Kompatibilitäts-Check'), h('p', 'Findet angeschlossene RGB-Hardware, erkennt Konflikte mit anderer RGB-Software und sagt dir, welcher Treiber für welches Gerät am besten ist.')]),
       h('div.spacer'),
       this.result ? h('button.btn', { onclick: () => { navigator.clipboard.writeText(JSON.stringify(this.result, null, 2)); toast('Diagnose kopiert – füge sie in den Chat ein', 'ok'); }, html: icon('copy') + 'Diagnose kopieren' }) : null,
+      h('button.btn', { title: 'Protokoll, Systeminfos und Diagnose als Datei speichern', onclick: () => act(() => api('debug:export'), (f) => f && 'Gespeichert: ' + f), html: icon('download') + 'Debug-Protokoll speichern' }),
       h('button.btn.primary', { disabled: this.running, onclick: () => this.run(), html: icon('activity') + (this.running ? 'Prüfe …' : this.result ? 'Erneut prüfen' : 'Check starten') }),
     ]));
     const r = this.result;
@@ -471,6 +472,21 @@ const UPDATE_TEXT = {
 // ======================================================================
 Pages.settings = {
   title: 'Einstellungen', icon: 'settings',
+  async renderDebug() {
+    const box = this.debugBox; if (!box) return;
+    const d = await api('debug:get');
+    const item = (t, sub, ctl) => h('div.item', [h('div.t', [h('div', t), h('div', sub)]), ctl]);
+    box.innerHTML = '';
+    box.append(
+      item('Debug-Protokoll aufzeichnen', d.enabled ? `Läuft · ${(d.size / 1024).toFixed(0)} KB · ${esc(d.file || '')}` : 'Schreibt Fehler, Warnungen und Statuswechsel aller Treiber in eine Datei – zum Hochladen bei Problemen.', toggle(d.enabled, async (v) => { await api('debug:set', v); toast(v ? 'Debug-Protokoll läuft – Problem jetzt nachstellen, danach „Protokoll speichern“' : 'Debug-Protokoll beendet', 'ok'); this.renderDebug(); })),
+      h('div.item', [h('div.t', [h('div', 'Protokoll weitergeben'), h('div', 'Speichert Protokoll, Systeminfos und eine aktuelle Diagnose in eine Textdatei.')]),
+        h('div.row', [
+          h('button.btn.sm.primary', { onclick: () => act(() => api('debug:export'), (f) => f && 'Gespeichert: ' + f), html: icon('download') + 'Protokoll speichern …' }),
+          h('button.btn.sm', { onclick: () => api('debug:open'), html: icon('folder') + 'Ordner' }),
+          h('button.btn.sm.ghost', { onclick: async () => { await api('debug:clear'); toast('Protokoll geleert', 'ok'); this.renderDebug(); } }, 'Leeren'),
+        ])]),
+    );
+  },
   renderUpdate() {
     const box = this.updateBox; if (!box || !box.isConnected) return;
     const u = App.update || { status: 'idle', current: '?', settings: {} };
@@ -500,6 +516,10 @@ Pages.settings = {
     fps.addEventListener('input', () => (fv.textContent = fps.value + ' FPS')); fps.addEventListener('change', () => set('fps')(Number(fps.value)));
     const sm = slider({ min: 0, max: 1, step: 0.05, value: s.screenSmoothing }); sm.addEventListener('change', () => set('screenSmoothing')(Number(sm.value)));
     root.appendChild(h('div.page-head', [h('div', [h('h1', 'Einstellungen'), h('p', 'Verhalten, Leistung und Automatisierung.')])]));
+    root.appendChild(h('h3', 'Fehlersuche'));
+    this.debugBox = h('div.card.set-list', { style: { marginBottom: '26px' } });
+    root.appendChild(this.debugBox);
+    this.renderDebug();
     root.appendChild(h('h3', 'Updates'));
     this.updateBox = h('div.card.set-list', { style: { marginBottom: '26px' } });
     root.appendChild(this.updateBox);

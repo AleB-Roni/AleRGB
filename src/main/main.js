@@ -14,6 +14,7 @@ const { FanProfiles } = require('./fans/profiles');
 const { Updater } = require('./updater');
 const { Conflicts } = require('./conflicts');
 const SysStats = require('./sysstats');
+const DebugLog = require('./debuglog');
 
 const DEMO = process.argv.includes('--demo');
 const HIDDEN = process.argv.includes('--hidden');
@@ -25,8 +26,10 @@ app.commandLine.appendSwitch('disable-background-timer-throttling');
 
 let win, tray, core, config, library, canvas, kraken, fans, updater, fanProfiles, conflicts, sysstats;
 const logs = [];
+let debuglog = null;
 function log(level, msg) {
   const e = { t: Date.now(), level, msg: String(msg) };
+  if (debuglog) debuglog.write(level, msg);
   logs.push(e); if (logs.length > 500) logs.shift();
   if (win && !win.isDestroyed()) win.webContents.send('log', e);
   if (level === 'error') console.error(msg); else if (process.env.ALERGB_DEBUG) console.log(`[${level}] ${msg}`);
@@ -46,6 +49,8 @@ function createWindow() {
   win.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
   win.once('ready-to-show', () => { if (!(HIDDEN || s.startMinimized)) win.show(); });
   win.on('close', (e) => { if (!app.isQuitting && config.get('settings').closeToTray) { e.preventDefault(); win.hide(); } });
+  win.webContents.on('console-message', (e, level, message, line, source) => { if (level >= 2 && debuglog && debuglog.enabled && !/Electron Security Warning/.test(message)) debuglog.write(level >= 3 ? 'error' : 'warn', `[Oberfläche] ${message} (${String(source).split('/').pop()}:${line})`); });
+  win.webContents.on('render-process-gone', (e, d) => log('error', `[Oberfläche] Renderer abgestürzt: ${d.reason}`));
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   // Bildschirm-/System-Audio-Aufnahme für Ambilight & Audio-Effekte ohne Auswahldialog
   session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
@@ -112,7 +117,13 @@ function setupIpc() {
   h('driver:update', (id, patch) => core.updateDriver(id, patch));
   h('driver:restart', (id) => core.restartDriver(id));
   h('driver:action', (id, action, args) => core.driverAction(id, action, args));
-  h('drivers:rescan', async () => { for (const id of core.drivers.keys()) if (core.drivers.get(id).config.enabled) await core.restartDriver(id); });
+  h('drivers:rescan', async () => {
+    for (const id of core.drivers.keys()) {
+      const d = core.drivers.get(id); if (!d.config.enabled) continue;
+      if (typeof d.refresh === 'function' && d.status === 'ok') await d.refresh().catch(() => {}); // OpenRGB nicht neu starten
+      else await core.restartDriver(id);
+    }
+  });
   h('profile:save', (name, id) => { const r = core.saveProfile(name, id); updateTray(); return r; });
   h('profile:apply', (id) => { core.applyProfile(id); updateTray(); });
   h('profile:delete', (id) => { core.deleteProfile(id); updateTray(); });
@@ -160,6 +171,18 @@ function setupIpc() {
   h('kraken:liveStop', () => kraken.stopLive());
   h('kraken:liveFrame', (payload) => kraken.liveFrame(payload));
   h('sys:stats', () => sysstats.get());
+  // Debug-Protokoll
+  h('debug:get', () => debuglog.info());
+  h('debug:set', (on) => { setSettings({ debugLog: !!on }); debuglog.setEnabled(!!on); return debuglog.info(); });
+  h('debug:clear', () => { debuglog.clear(); return debuglog.info(); });
+  h('debug:open', () => { require('fs').mkdirSync(debuglog.dir, { recursive: true }); return shell.openPath(debuglog.dir); });
+  h('debug:export', async () => {
+    const r = await dialog.showSaveDialog(win, { title: 'Debug-Protokoll speichern', defaultPath: `AleRGB-Debug-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`, filters: [{ name: 'Text', extensions: ['txt'] }] });
+    if (r.canceled) return null;
+    let diag = null; try { diag = await runDiagnostics(core); } catch (e) { diag = { error: e.message }; }
+    debuglog.exportTo(r.filePath, { diagnose: diag, letzteMeldungen: logs.slice(-200) });
+    return r.filePath;
+  });
   // Andere RGB-Software
   h('conflicts:get', () => conflicts.state());
   h('conflicts:kill', async (id, admin, disable) => {
@@ -221,6 +244,10 @@ function setupIpc() {
 
 app.whenReady().then(async () => {
   config = new Config(app.getPath('userData'));
+  debuglog = new DebugLog(app.getPath('userData'), app.getVersion());
+  if (config.get('settings').debugLog) debuglog.setEnabled(true);
+  process.on('uncaughtException', (e) => log('error', 'Unerwarteter Fehler: ' + (e && e.stack || e)));
+  process.on('unhandledRejection', (e) => log('error', 'Unbehandelter Promise-Fehler: ' + (e && e.stack || e)));
   library = new EffectLibrary(path.join(__dirname, '..', '..', 'assets', 'effects'), path.join(app.getPath('userData'), 'effects'), log);
   canvas = new CanvasHost(path.join(app.getPath('userData'), 'tmp'), log);
   core = new Core(config, library, canvas, log);
