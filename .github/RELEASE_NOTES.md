@@ -1,17 +1,12 @@
-## AleRGB 1.9.2 – OpenRGB stabil & Debug-Protokoll
+## AleRGB 1.9.3 – Systemanzeige flackerfrei auf der Kraken Z
 
 ### Behoben
-- **Keine doppelten OpenRGB-Instanzen mehr.** Beim Scannen, bei „Neu suchen“ und bei Treiber-Neustarts hat AleRGB eine weitere Instanz gestartet, wenn OpenRGB noch mit der Geräteerkennung beschäftigt war. Mehrere Instanzen blockieren sich gegenseitig, deshalb fehlten Geräte.
-  - AleRGB prüft jetzt, ob OpenRGB schon läuft, und **wartet** dann bis zu 60–90 Sekunden auf die Geräteerkennung.
-  - Laufen bereits mehrere Instanzen, **räumt AleRGB auf**: Alle werden beendet, dann startet genau eine neu.
-- **Geräte verschwinden nicht mehr nach „Neu suchen“.**
-  - „Neu suchen“ startet OpenRGB nicht mehr neu, sondern liest nur die Geräteliste neu ein.
-  - Die Liste wird erst ersetzt, wenn das Einlesen vollständig geklappt hat. Antwortet ein Gerät gerade nicht, bleibt sein letzter Stand erhalten.
-- **Stabile Geräte-IDs für OpenRGB-Geräte:** Layout und Einstellungen bleiben erhalten, auch wenn OpenRGB die Reihenfolge ändert. Bestehende Einstellungen werden automatisch übernommen.
-
-### Neu: Debug-Protokoll (Einstellungen → Fehlersuche)
-- **„Debug-Protokoll aufzeichnen“** einschalten und das Problem nachstellen. AleRGB schreibt Fehler, Warnungen, Statuswechsel aller Treiber, Abstürze und Fehler der Oberfläche in eine Datei.
-- **„Protokoll speichern …“** speichert Protokoll, Systeminfos und eine aktuelle Diagnose in eine Textdatei zum Weitergeben. Den Button gibt es auch auf der Diagnose-Seite.
+- **Flackern der Systemanzeige auf der Kraken Z.** Die ältere Firmware der Kraken Z leert das Display, wenn ein GIF zu Ende gespielt ist, und zeichnet es bei kurzer Anzeigedauer bei jeder Runde neu. Beides hat zu Schwarzblinken geführt.
+  - Neue Einstellung **„Übertragung“** in der Systemanzeige:
+    - **Automatisch (empfohlen):** Kraken Z → Standbild, neuere Kraken (2023/Elite) → GIF
+    - **Standbild (flackerfrei):** unkomprimiertes Bild, kein GIF-Abspielen (etwa 400 KB pro Bild)
+    - **GIF (schnell):** sehr klein, jetzt mit 10 Minuten Anzeigedauer und Schleife, sodass es nie neu gezeichnet wird
+- Die Änderung aus 1.9.1 („einmal abspielen“) ist zurückgenommen. Auf der Kraken Z hat sie das Flackern verstärkt.
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.2.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.3.exe` von dieser Seite herunterladen.

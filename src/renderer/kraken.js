@@ -163,6 +163,7 @@ Pages.kraken = {
         h('div.row', [h('b.grow', 'Systemanzeige'), on ? h('span.pill.ok', 'Läuft') : null]),
         h('div.small.muted', { style: { margin: '4px 0 10px' } }, 'Zeigt Temperaturen live auf dem Display (alle 2 s). Der erste Wert wird groß angezeigt.'),
         chips,
+        h('div.row', { style: { marginTop: '10px' } }, [h('span.small.muted', 'Übertragung:'), (() => { const t = h('select', { style: { width: 'auto' }, onchange: () => { cfg.transfer = t.value; if (on) api('kraken:liveStart', cfg); } }, [['auto', 'Automatisch (empfohlen)'], ['gif', 'GIF (schnell)'], ['static', 'Standbild (flackerfrei)']].map(([v, l]) => h('option', { value: v, selected: (cfg.transfer || 'auto') === v }, l))); return t; })()]),
         h('div.row', { style: { marginTop: '10px' } }, [h('span.small.muted', 'Stil:'), style, h('span.small.muted', 'Uhrzeit'), clock, colorSwatch(cfg.accent || '#8b5cf6', (c, f) => { cfg.accent = c; if (f && on) api('kraken:liveStart', cfg); }, null)]),
         hint,
         h('div.row', { style: { marginTop: '10px' } }, [on
@@ -397,17 +398,20 @@ const KrakenLive = {
     ctx.restore();
   },
   /** Ein Bild rendern und an die Kraken schicken (vom Hauptprozess alle 2 s angefordert) */
-  async frame({ stats, cfg, res, orientation, gif }) {
+  async frame({ stats, cfg, res, orientation, gif, family }) {
     if (!res) return;
     const cv = new OffscreenCanvas(res, res); const ctx = cv.getContext('2d', { willReadFrequently: true });
     this.draw(ctx, res, stats, cfg, orientation);
     const px = ctx.getImageData(0, 0, res, res).data;
     let payload;
-    if (gif) {
+    // Automatisch: Kraken Z (ältere Firmware) flackert bei GIFs → Standbild; neuere Modelle → GIF (klein & schnell)
+    const transfer = cfg.transfer && cfg.transfer !== 'auto' ? cfg.transfer : family === 'z' ? 'static' : 'gif';
+    if (gif && transfer !== 'static') {
       const { GIFEncoder, quantize, applyPalette } = window.gifenc;
       const enc = GIFEncoder(); const pal = quantize(px, 128);
-      // repeat -1 = nur einmal abspielen: das Bild bleibt stehen, statt in einer Schleife neu gezeichnet zu werden (Schwarzblinken)
-      enc.writeFrame(applyPalette(px, pal), res, res, { palette: pal, delay: 0, repeat: -1 }); enc.finish();
+      // Schleife mit 10 min Anzeigedauer: Manche Kraken leeren das Display, wenn ein GIF zu Ende ist (repeat -1),
+      // andere zeichnen bei kurzer Dauer jede Runde neu – mit langer Dauer passiert beides nicht (neues Bild alle 2 s)
+      enc.writeFrame(applyPalette(px, pal), res, res, { palette: pal, delay: 600000, repeat: 0 }); enc.finish();
       payload = { gif: enc.bytes() };
     } else payload = { rgba: new Uint8Array(px) };
     await api('kraken:liveFrame', payload).catch(() => {});

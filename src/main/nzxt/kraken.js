@@ -243,8 +243,11 @@ class Kraken extends EventEmitter {
         await this.request([0x36, 0x02]);
         return;
       }
-      const data = Buffer.from(gif);
-      const header = [...HEADER, 0x01, 0, 0, 0, ...le32(data.length)];
+      // Standbild (Rohdaten RGB0, flackerfrei) oder GIF (klein & schnell)
+      let data, type;
+      if (rgba) { const n = this.model.res * this.model.res; data = Buffer.alloc(n * 4); for (let i = 0; i < n; i++) { data[i * 4] = rgba[i * 4]; data[i * 4 + 1] = rgba[i * 4 + 1]; data[i * 4 + 2] = rgba[i * 4 + 2]; } type = 0x02; }
+      else { data = Buffer.from(gif); type = 0x01; }
+      const header = [...HEADER, type, 0, 0, 0, ...le32(data.length)];
       const size = Math.ceil((header.length + data.length) / 1024);
       if (size > 1800) throw new Error('Live-Bild zu groß');
       const idx = this.liveIdx = this.liveIdx === 14 ? 15 : 14;

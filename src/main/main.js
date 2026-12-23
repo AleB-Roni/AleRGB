@@ -278,7 +278,7 @@ app.whenReady().then(async () => {
   fanProfiles = new FanProfiles(config, fans, kraken, log);
   sysstats = new SysStats(fans, kraken); sysstats.start();
   // Die Kraken möchte ein neues Live-Bild: Werte an den Renderer schicken, der zeichnet und zurückgibt
-  kraken.on('liveRequest', () => send('krakenLive', { stats: sysstats.get(), cfg: kraken.liveCfg, res: kraken.k && kraken.k.model.res, orientation: kraken.k && kraken.k.lcd ? kraken.k.lcd.orientation : 0, gif: !!(kraken.k && kraken.k.supportsGif) }));
+  kraken.on('liveRequest', () => send('krakenLive', { stats: sysstats.get(), cfg: kraken.liveCfg, res: kraken.k && kraken.k.model.res, orientation: kraken.k && kraken.k.lcd ? kraken.k.lcd.orientation : 0, gif: !!(kraken.k && kraken.k.supportsGif), family: kraken.k && kraken.k.model.family }));
   fans.on('changed', () => { clearTimeout(fans._t); fans._t = setTimeout(() => send('fans', fans.state()), 100); });
   if (fans.settings.autoStart && (process.platform === 'win32' || process.env.ALERGB_FAN_HELPER)) fans.start().catch((e) => log('warn', 'Lüfter: ' + e.message));
   log('info', 'AleRGB gestartet');
