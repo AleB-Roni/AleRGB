@@ -124,11 +124,44 @@ Pages.kraken = {
         sl('zoom', 'Zoom', 1, 4, 0.01, (x) => Math.round(x * 100) + ' %'), sl('x', 'Verschieben ↔', -0.5, 0.5, 0.005, (x) => Math.round(x * 100)), sl('y', 'Verschieben ↕', -0.5, 0.5, 0.005, (x) => Math.round(x * 100)),
         h('div.param.inline', [h('label.pl', 'Hintergrund'), colorSwatch(v.bg, (c) => (v.bg = c))]),
       ])]),
+      this.liveCard(k),
       h('div.param', [h('label.pl', ['Display-Helligkeit', bv]), bright]),
       h('div.param', [h('label.pl', 'Ausrichtung (je nach Einbaulage)'), rot]),
     ]);
     this.animate();
     return card;
+  },
+  liveCard(k) {
+    const cfg = { ...(k.live || {}) }; const on = k.settings.display === 'live';
+    const prev = h('canvas', { width: 160, height: 160, style: { width: '160px', height: '160px', borderRadius: '50%', flex: 'none' } });
+    const hint = h('div.small.muted');
+    const paint = async () => {
+      if (!prev.isConnected) return;
+      const st = await api('sys:stats').catch(() => null); if (!st) return;
+      KrakenLive.draw(prev.getContext('2d'), 160, st, cfg);
+      hint.innerHTML = st.cpu === null ? '⚠ CPU-Temperatur braucht die <b>Lüftersteuerung</b> (Seite „Lüfter“ → starten, Adminrechte).' + (st.gpu === null ? ' Die GPU-Temperatur ebenfalls (bei NVIDIA klappt sie auch ohne).' : '') : '';
+      setTimeout(paint, 2000);
+    };
+    setTimeout(paint, 50);
+    const opts = [['cpu', 'CPU'], ['gpu', 'GPU'], ['liquid', 'Wasser'], ['pump', 'Pumpe']];
+    const chips = h('div.chips', opts.map(([id, l]) => h('span.chip.btnchip' + ((cfg.values || []).includes(id) ? '.active' : ''), { onclick: (e) => {
+      const v = new Set(cfg.values || []); v.has(id) ? v.delete(id) : v.add(id);
+      cfg.values = opts.map((o) => o[0]).filter((x) => v.has(x)); e.currentTarget.classList.toggle('active'); if (on) api('kraken:liveStart', cfg);
+    } }, l)));
+    const style = h('select', { style: { width: 'auto' }, onchange: () => { cfg.style = style.value; if (on) api('kraken:liveStart', cfg); } }, [['rings', 'Ringe'], ['big', 'Nur ein Wert, groß'], ['accent', 'Ringe in Akzentfarbe']].map(([v, l]) => h('option', { value: v, selected: (cfg.style || 'rings') === v }, l)));
+    const clock = toggle(!!cfg.clock, (v) => { cfg.clock = v; if (on) api('kraken:liveStart', cfg); });
+    return h('div.card.pad', { style: { background: 'rgba(0,0,0,.18)' } }, [
+      h('div.row', { style: { flexWrap: 'nowrap', gap: '16px', alignItems: 'flex-start' } }, [prev, h('div.grow', [
+        h('div.row', [h('b.grow', 'Systemanzeige'), on ? h('span.pill.ok', 'Läuft') : null]),
+        h('div.small.muted', { style: { margin: '4px 0 10px' } }, 'Zeigt Temperaturen live auf dem Display (alle 2 s). Der erste Wert wird groß angezeigt.'),
+        chips,
+        h('div.row', { style: { marginTop: '10px' } }, [h('span.small.muted', 'Stil:'), style, h('span.small.muted', 'Uhrzeit'), clock, colorSwatch(cfg.accent || '#8b5cf6', (c, f) => { cfg.accent = c; if (f && on) api('kraken:liveStart', cfg); }, null)]),
+        hint,
+        h('div.row', { style: { marginTop: '10px' } }, [on
+          ? h('button.btn.sm', { onclick: () => act(() => api('kraken:liveStop'), 'Systemanzeige beendet').then(() => App.rerender()), html: icon('x') + 'Systemanzeige beenden' })
+          : h('button.btn.sm.primary', { onclick: () => act(() => api('kraken:liveStart', cfg), 'Systemanzeige läuft – das erste Bild kommt in 2 s').then(() => App.rerender()), html: icon('play') + 'Systemanzeige starten' })]),
+      ])]),
+    ]);
   },
   mediaLabel() { const m = this.media; return `${esc(m.name)} · ${m.kind === 'gif' ? m.frames.length + ' Frames' + (m.truncated ? ` (auf ${KrakenMedia.MAX_FRAMES} gekürzt)` : '') : 'Standbild'}`; },
   async loadFile(f) {
@@ -171,6 +204,9 @@ Pages.kraken = {
         if (m.kind === 'gif' && ts >= next) { fi = (fi + 1) % m.frames.length; next = ts + m.frames[fi].delay; }
         const f = m.frames[m.kind === 'gif' ? fi : 0];
         ctx.translate(14, 14); KrakenMedia.draw(ctx, f.bmp, R - 28, this.view);
+      } else if (this.data && this.data.settings && this.data.settings.display === 'live' && this.lastLive) {
+        // Systemanzeige läuft: genau das zeigen, was gerade auf dem Display ist
+        ctx.translate(14, 14); KrakenLive.draw(ctx, R - 28, this.lastLive, this.data.live || {});
       } else {
         const st = this.data && this.data.status;
         const g = ctx.createRadialGradient(R / 2, R / 2, 10, R / 2, R / 2, R / 2); g.addColorStop(0, '#1d1b3a'); g.addColorStop(1, '#05040d');
@@ -296,3 +332,77 @@ const GifBrowser = {
     } catch (e) { toast(e.message, 'error'); if (el) el.classList.remove('loading'); }
   },
 };
+
+/** Live-Systemanzeige für das runde Kraken-Display: Temperaturen als Ringanzeigen */
+const KrakenLive = {
+  META: {
+    cpu: { label: 'CPU', min: 20, max: 95, unit: '°', load: 'cpuLoad' },
+    gpu: { label: 'GPU', min: 20, max: 90, unit: '°', load: 'gpuLoad' },
+    liquid: { label: 'WASSER', min: 20, max: 50, unit: '°', dec: 1 },
+    pump: { label: 'PUMPE', min: 0, max: 3500, unit: '', rpm: true },
+  },
+  color(t) { // grün → gelb → rot
+    const c = [[52, 211, 153], [251, 191, 36], [248, 81, 73]];
+    const x = Math.max(0, Math.min(1, t)) * 2, i = Math.min(1, Math.floor(x)), f = x - i;
+    return `rgb(${c[i].map((v, k) => Math.round(v + (c[i + 1][k] - v) * f)).join(',')})`;
+  },
+  fmt(key, v) { const m = this.META[key]; if (v === null || v === undefined) return '–'; return m.rpm ? String(v) : (m.dec ? v.toFixed(m.dec) : String(Math.round(v))) + m.unit; },
+  draw(ctx, R, stats, cfg, rotation = 0) {
+    const vals = (cfg.values || []).filter((k) => this.META[k]);
+    ctx.save();
+    ctx.translate(R / 2, R / 2); ctx.rotate((rotation * Math.PI) / 2); ctx.translate(-R / 2, -R / 2);
+    const bg = ctx.createRadialGradient(R / 2, R / 2, 0, R / 2, R / 2, R / 2);
+    bg.addColorStop(0, '#15172a'); bg.addColorStop(1, '#05060c');
+    ctx.fillStyle = bg; ctx.fillRect(0, 0, R, R);
+    const s = R / 320; // auf 320 px ausgelegt, skaliert für 240/640
+    const ring = (i, key) => {
+      const m = this.META[key], v = stats[key];
+      const r = R / 2 - (14 + i * 17) * s, a0 = Math.PI * 0.75, a1 = Math.PI * 2.25;
+      ctx.lineCap = 'round'; ctx.lineWidth = 10 * s;
+      ctx.strokeStyle = 'rgba(255,255,255,0.08)'; ctx.beginPath(); ctx.arc(R / 2, R / 2, r, a0, a1); ctx.stroke();
+      if (v !== null && v !== undefined) {
+        const t = (v - m.min) / (m.max - m.min);
+        ctx.strokeStyle = key === vals[0] && cfg.accent && cfg.style === 'accent' ? cfg.accent : this.color(t);
+        ctx.beginPath(); ctx.arc(R / 2, R / 2, r, a0, a0 + (a1 - a0) * Math.max(0.02, Math.min(1, t))); ctx.stroke();
+      }
+    };
+    const rings = vals.filter((k) => !this.META[k].rpm).slice(0, 3);
+    if (cfg.style !== 'big') rings.forEach((k, i) => ring(i, k));
+    // Hauptwert groß in der Mitte
+    const main = vals[0];
+    ctx.textAlign = 'center'; ctx.fillStyle = '#fff';
+    if (main) {
+      ctx.font = `700 ${(cfg.style === 'big' ? 110 : 78) * s}px "Segoe UI", sans-serif`;
+      ctx.fillText(this.fmt(main, stats[main]), R / 2, R / 2 + (cfg.style === 'big' ? 30 : 18) * s);
+      ctx.font = `600 ${15 * s}px "Segoe UI", sans-serif`; ctx.fillStyle = cfg.accent || '#a78bfa';
+      const ld = this.META[main].load && stats[this.META[main].load] !== null && stats[this.META[main].load] !== undefined ? ` · ${stats[this.META[main].load]} %` : '';
+      ctx.fillText(this.META[main].label + ld, R / 2, R / 2 - (cfg.style === 'big' ? 62 : 52) * s);
+    }
+    // weitere Werte darunter
+    const rest = vals.slice(1, 4);
+    rest.forEach((k, i) => {
+      const x = R / 2 + (i - (rest.length - 1) / 2) * 74 * s, y = R / 2 + 58 * s;
+      ctx.font = `700 ${22 * s}px "Segoe UI", sans-serif`; ctx.fillStyle = '#fff'; ctx.fillText(this.fmt(k, stats[k]), x, y);
+      ctx.font = `600 ${11 * s}px "Segoe UI", sans-serif`; ctx.fillStyle = '#9396b0'; ctx.fillText(this.META[k].label, x, y + 15 * s);
+    });
+    if (cfg.clock && stats.time) { ctx.font = `600 ${14 * s}px "Segoe UI", sans-serif`; ctx.fillStyle = '#9396b0'; ctx.fillText(stats.time, R / 2, 62 * s); }
+    ctx.restore();
+  },
+  /** Ein Bild rendern und an die Kraken schicken (vom Hauptprozess alle 2 s angefordert) */
+  async frame({ stats, cfg, res, orientation, gif }) {
+    if (!res) return;
+    const cv = new OffscreenCanvas(res, res); const ctx = cv.getContext('2d', { willReadFrequently: true });
+    this.draw(ctx, res, stats, cfg, orientation);
+    const px = ctx.getImageData(0, 0, res, res).data;
+    let payload;
+    if (gif) {
+      const { GIFEncoder, quantize, applyPalette } = window.gifenc;
+      const enc = GIFEncoder(); const pal = quantize(px, 128);
+      enc.writeFrame(applyPalette(px, pal), res, res, { palette: pal, delay: 1000 }); enc.finish();
+      payload = { gif: enc.bytes() };
+    } else payload = { rgba: new Uint8Array(px) };
+    await api('kraken:liveFrame', payload).catch(() => {});
+    Pages.kraken.lastLive = stats;
+  },
+};
+window.spectra.on('krakenLive', (req) => KrakenLive.frame(req));

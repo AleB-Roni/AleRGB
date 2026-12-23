@@ -1,11 +1,17 @@
-## AleRGB 1.8.2 – Andere RGB-Programme erkennen
+## AleRGB 1.9.0 – Systemanzeige auf dem Kraken-Display
 
-### Neu
-- **Konflikt-Erkennung:** AleRGB prüft alle 15 Sekunden, ob andere RGB-Programme laufen: **SignalRGB, ASUS Armoury Crate / LightingService, MSI Center, Gigabyte RGB Fusion, ASRock Polychrome, Lian Li L-Connect, NZXT CAM**. Laufen sie parallel, überschreiben sie AleRGBs Farben oder sperren Geräte. Dann bleiben Lüfter bei alten Farben, und Mainboard-Licht wird nicht gefunden.
-  - Auf der Seite **Geräte** erscheint dann ein Hinweis mit dem Button **„… beenden“**.
-  - **Windows-Dienste** wie ASUS *LightingService* lassen sich **mit Adminrechten** beenden. Auf Wunsch wird ihr Autostart abgeschaltet, das lässt sich in Windows unter „Dienste“ jederzeit rückgängig machen.
-  - Danach liest AleRGB die betroffenen Geräte automatisch neu ein.
-- **Erweiterte Diagnose:** „Diagnose kopieren“ enthält jetzt alle Controller, die OpenRGB findet, mit Zonen und LED-Zahlen, den Admin-Status und laufende RGB-Programme.
+### Neu: Temperaturen live auf dem Kraken-Display
+Unter **NZXT Kraken → Systemanzeige** zeigt das Pumpen-Display deine Werte live an, alle 2 Sekunden aktualisiert:
+- Wählbare Werte: **CPU-Temperatur** (mit Auslastung), **GPU-Temperatur**, **Wassertemperatur** und **Pumpendrehzahl**. Der erste Wert wird groß angezeigt.
+- **Stile:** „Ringe“ (farbige Anzeigen von Grün über Gelb bis Rot), „Nur ein Wert, groß“ und „Ringe in Akzentfarbe“. Auf Wunsch mit **Uhrzeit** und eigener Akzentfarbe.
+- **Live-Vorschau** in der App, die genau zeigt, was auf dem Display ist.
+- **Kein Flackern:** AleRGB schreibt abwechselnd in zwei eigene Display-Speicherplätze und schaltet erst um, wenn das neue Bild vollständig angekommen ist. Deine eigenen Bilder und GIFs bleiben dabei gespeichert.
+- „Temperatur-Anzeige“ oder ein eigenes Bild beendet die Systemanzeige.
+
+### Woher die Werte kommen
+- **Wasser und Pumpe** liefert die Kraken selbst.
+- **CPU und GPU** liefert die Lüftersteuerung (Seite *Lüfter* → „Lüftersteuerung starten“), weil Windows diese Sensoren nur mit Adminrechten herausgibt.
+- Bei **NVIDIA-Grafikkarten** kommt die GPU-Temperatur auch ohne Lüftersteuerung.
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.8.2.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.0.exe` von dieser Seite herunterladen.

@@ -13,6 +13,7 @@ const { FanService } = require('./fans/service');
 const { FanProfiles } = require('./fans/profiles');
 const { Updater } = require('./updater');
 const { Conflicts } = require('./conflicts');
+const SysStats = require('./sysstats');
 
 const DEMO = process.argv.includes('--demo');
 const HIDDEN = process.argv.includes('--hidden');
@@ -22,7 +23,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
-let win, tray, core, config, library, canvas, kraken, fans, updater, fanProfiles, conflicts;
+let win, tray, core, config, library, canvas, kraken, fans, updater, fanProfiles, conflicts, sysstats;
 const logs = [];
 function log(level, msg) {
   const e = { t: Date.now(), level, msg: String(msg) };
@@ -155,6 +156,10 @@ function setupIpc() {
   h('kraken:orientation', (deg) => kraken.setOrientation(deg));
   h('kraken:liquid', () => kraken.showLiquid());
   h('kraken:retry', () => kraken.retry());
+  h('kraken:liveStart', (cfg) => kraken.startLive(cfg));
+  h('kraken:liveStop', () => kraken.stopLive());
+  h('kraken:liveFrame', (payload) => kraken.liveFrame(payload));
+  h('sys:stats', () => sysstats.get());
   // Andere RGB-Software
   h('conflicts:get', () => conflicts.state());
   h('conflicts:kill', async (id, admin, disable) => {
@@ -244,6 +249,9 @@ app.whenReady().then(async () => {
   // Wassertemperatur der Kraken als zusätzlicher Kurven-Sensor
   fans.extraSensors = () => { const st = kraken.k && kraken.k.status; return st ? [{ id: 'kraken:liquid', name: 'Wassertemperatur (Kraken)', hardware: kraken.k.model.name, hwType: 'Kraken', type: 'Temperature', value: st.temp }] : []; };
   fanProfiles = new FanProfiles(config, fans, kraken, log);
+  sysstats = new SysStats(fans, kraken); sysstats.start();
+  // Die Kraken möchte ein neues Live-Bild: Werte an den Renderer schicken, der zeichnet und zurückgibt
+  kraken.on('liveRequest', () => send('krakenLive', { stats: sysstats.get(), cfg: kraken.liveCfg, res: kraken.k && kraken.k.model.res, orientation: kraken.k && kraken.k.lcd ? kraken.k.lcd.orientation : 0, gif: !!(kraken.k && kraken.k.supportsGif) }));
   fans.on('changed', () => { clearTimeout(fans._t); fans._t = setTimeout(() => send('fans', fans.state()), 100); });
   if (fans.settings.autoStart && (process.platform === 'win32' || process.env.ALERGB_FAN_HELPER)) fans.start().catch((e) => log('warn', 'Lüfter: ' + e.message));
   log('info', 'AleRGB gestartet');

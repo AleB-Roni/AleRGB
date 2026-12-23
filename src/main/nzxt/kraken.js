@@ -227,6 +227,41 @@ class Kraken extends EventEmitter {
     return this.run(() => this._sendData(Buffer.from(gif), [0x01, 0, 0, 0, ...le32(gif.length)]));
   }
 
+  /**
+   * Live-Systemanzeige: ein Bild pro Aufruf. Nutzt abwechselnd die Speicherplätze 14/15 in einem eigenen
+   * Speicherbereich (Doppelpuffer) – das Display schaltet erst um, wenn das neue Bild vollständig angekommen ist.
+   */
+  async liveFrame({ gif, rgba }) {
+    this._needLcd();
+    return this.run(async () => {
+      if (this.isK23Fw2) {
+        if (!rgba) throw new Error('Rohbild fehlt');
+        const n = this.model.res * this.model.res; const data = Buffer.alloc(n * 2);
+        for (let i = 0; i < n; i++) { const r = rgba[i * 4] >> 3, g = rgba[i * 4 + 1] >> 2, b = rgba[i * 4 + 2] >> 3; data[i * 2] = (r << 3) + (g >> 3); data[i * 2 + 1] = ((g & 0x7) << 5) + b; }
+        await this.request([0x36, 0x01, 0x00, 0x01, 0x06]);
+        await this._bulkData([...HEADER, 0x06, 0, 0, 0, ...le32(data.length)], data);
+        await this.request([0x36, 0x02]);
+        return;
+      }
+      const data = Buffer.from(gif);
+      const header = [...HEADER, 0x01, 0, 0, 0, ...le32(data.length)];
+      const size = Math.ceil((header.length + data.length) / 1024);
+      if (size > 1800) throw new Error('Live-Bild zu groß');
+      const idx = this.liveIdx = this.liveIdx === 14 ? 15 : 14;
+      const start = idx === 14 ? 20400 : 22300; // KB – oberer Speicherbereich, getrennt von eigenen Bildern
+      await this.openBulk();
+      await this._deleteBucket(idx).catch(() => {});
+      let setup = await this.request([0x32, 0x01, idx, idx + 1, start & 0xff, (start >> 8) & 0xff, size & 0xff, (size >> 8) & 0xff, 0x01]);
+      if (setup[14] !== 1) { await this._deleteBucket(idx).catch(() => {}); setup = await this.request([0x32, 0x01, idx, idx + 1, start & 0xff, (start >> 8) & 0xff, size & 0xff, (size >> 8) & 0xff, 0x01]); }
+      if (setup[14] !== 1) throw new Error('Display-Speicher für die Live-Anzeige nicht verfügbar');
+      await this.request([0x36, 0x01, idx]);
+      await this._bulkData(header, data);
+      await this.write([0x36, 0x02]);
+      await this._switchBucket(idx);
+    });
+  }
+  async endLive() { this.liveIdx = null; await this.closeBulk().catch(() => {}); }
+
   // ---------------- Bulk-Transfer ----------------
   async openBulk() {
     if (this.bulk) return this.bulk;

@@ -8,11 +8,28 @@ const DEFAULTS = { pump: { mode: 'preset', preset: 'balanced', duty: 70 }, fan: 
 class KrakenService extends EventEmitter {
   constructor(config, log) {
     super();
-    this.config = config; this.log = log; this.k = null; this.busy = null; this.fails = 0;
+    this.config = config; this.log = log; this.k = null; this.busy = null; this.fails = 0; this.liveErrors = 0;
   }
   get settings() { const s = this.config.get('kraken') || {}; return { ...DEFAULTS, ...s, pump: { ...DEFAULTS.pump, ...(s.pump || {}) }, fan: { ...DEFAULTS.fan, ...(s.fan || {}) } }; }
   save(patch) { this.config.set('kraken', { ...this.settings, ...patch }); }
-  start() { this._tick(); this.timer = setInterval(() => this._tick(), 2000); }
+  start() {
+    this._tick(); this.timer = setInterval(() => this._tick(), 2000);
+    // Live-Systemanzeige: alle 2 s ein neues Bild anfordern (Renderer zeichnet, wir übertragen)
+    this.liveTimer = setInterval(() => {
+      if (this.settings.display !== 'live' || !this.k || !this.k.connected || !this.k.hasLcd || this.busy || this.liveBusy) return;
+      this.emit('liveRequest');
+    }, 2000);
+  }
+  get liveCfg() { return { values: ['cpu', 'gpu', 'liquid'], style: 'rings', accent: '#8b5cf6', ...(this.settings.live || {}) }; }
+  async startLive(cfg) { this._need(); this.save({ display: 'live', live: { ...this.liveCfg, ...(cfg || {}) } }); this.emit('changed'); this.emit('liveRequest'); }
+  async stopLive() { this.save({ display: 'liquid' }); if (this.k) { await this.k.endLive(); await this.k.showLiquid().catch(() => {}); } this.emit('changed'); }
+  async liveFrame(payload) {
+    if (this.settings.display !== 'live' || !this.k || this.liveBusy) return;
+    this.liveBusy = true;
+    try { await this.k.liveFrame(payload); this.liveErrors = 0; }
+    catch (e) { if (++this.liveErrors === 3) this.log('warn', 'Kraken-Systemanzeige: ' + e.message); }
+    finally { this.liveBusy = false; }
+  }
   async _tick() {
     if (this._ticking) return; this._ticking = true;
     try {
@@ -71,9 +88,10 @@ class KrakenService extends EventEmitter {
   }
   async setBrightness(v) { const k = this._need(); await k.setBrightness(v); this.save({ brightness: v }); this.emit('changed'); }
   async setOrientation(deg) { const k = this._need(); await k.setOrientation(deg); this.save({ orientation: deg }); this.emit('changed'); }
-  async showLiquid() { const k = this._need(); await k.showLiquid(); this.save({ display: 'liquid' }); this.emit('changed'); }
+  async showLiquid() { const k = this._need(); await k.endLive(); await k.showLiquid(); this.save({ display: 'liquid' }); this.emit('changed'); }
   async upload(kind, data, name) {
     const k = this._need();
+    if (this.settings.display === 'live') { this.save({ display: kind }); await k.endLive(); } // eigenes Bild beendet die Live-Anzeige
     this.busy = kind; this.emit('changed');
     try {
       if (kind === 'gif') await k.uploadGif(Buffer.from(data)); else await k.uploadImage(new Uint8Array(data));
@@ -83,9 +101,9 @@ class KrakenService extends EventEmitter {
   }
   state() {
     const base = this.k ? this.k.toJSON() : { connected: false, error: this.lastError || null, probe: this.lastProbe || null };
-    return { ...base, busy: this.busy, settings: this.settings, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, pump: v.pump, fan: v.fan }])) };
+    return { ...base, busy: this.busy, live: this.liveCfg, settings: this.settings, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, pump: v.pump, fan: v.fan }])) };
   }
   retry() { this.retryAt = 0; this.lastError = null; this._tick(); }
-  async stop() { clearInterval(this.timer); if (this.k) await this.k.close(); }
+  async stop() { clearInterval(this.timer); clearInterval(this.liveTimer); if (this.k) await this.k.close(); }
 }
 module.exports = KrakenService;
