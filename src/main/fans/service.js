@@ -138,7 +138,11 @@ class FanService extends EventEmitter {
     }
     if (!Number.isFinite(duty)) return 100; // Im Zweifel kühlen, nie stoppen
     const min = this.settings.allowZero || cfg.allowZero ? 0 : MIN_DUTY;
-    return Math.max(min, Math.min(100, duty));
+    duty = Math.max(min, Math.min(100, duty));
+    // Stopp-Schutz pro Lüfter: zwischen 0 und Mindestleistung bleibt manch ein Lüfter stehen → anheben
+    const stop = ((this.settings.minDuty || {})[ctrl.id]) || 0;
+    if (duty > 0 && duty < stop) duty = stop;
+    return duty;
   }
   critical() {
     const k = this.keyTemps();
@@ -146,6 +150,19 @@ class FanService extends EventEmitter {
     if (k.gpu && k.gpu.value >= CRITICAL.gpu) return `GPU ${k.gpu.value} °C`;
     if (k.liquid && k.liquid.value >= CRITICAL.liquid) return `Wasser ${k.liquid.value} °C`;
     return null;
+  }
+  /** Lüfter erkennen: dreht zweimal deutlich hoch und wieder runter (ca. 7 s) */
+  identify(id) {
+    this.ident = this.ident || {};
+    this.ident[id] = Date.now();
+    this._regulate();
+    setTimeout(() => this._regulate(), 7200);
+  }
+  _identTarget(id) {
+    const t0 = this.ident && this.ident[id]; if (!t0) return null;
+    const sec = (Date.now() - t0) / 1000;
+    if (sec > 7) { delete this.ident[id]; return null; }
+    return [100, 100, 25, 25, 100, 100, 25][Math.floor(sec)];
   }
   _regulate() {
     if (!this.sock) return;
@@ -155,6 +172,12 @@ class FanService extends EventEmitter {
     if (!crit) this.critWarned = false;
     for (const c of this.controls) {
       const cfg = fans[c.id] || this.settings.template; // ohne eigene Einstellung gilt die Profil-Vorlage
+      const ident = this._identTarget(c.id);
+      if (ident !== null) { // Erkennen hat Vorrang (Notlauf trotzdem: 100 %)
+        const v = crit ? 100 : ident;
+        if (this.applied[c.id] !== v) { this.send({ cmd: 'set', id: c.id, value: v }); this.applied[c.id] = v; }
+        continue;
+      }
       let target = this.targetFor(c, cfg);
       if (target === null) {
         if (this.applied[c.id] !== undefined) { this.send({ cmd: 'default', id: c.id }); delete this.applied[c.id]; }
@@ -168,6 +191,7 @@ class FanService extends EventEmitter {
       if (prev === undefined || Math.abs(prev - target) >= 1) { this.send({ cmd: 'set', id: c.id, value: target }); this.applied[c.id] = target; }
     }
   }
+  setMinDuty(id, v) { const m = { ...(this.settings.minDuty || {}) }; if (v > 0) m[id] = Math.min(90, v); else delete m[id]; this.save({ minDuty: m }); this._regulate(); }
   setFan(id, cfg) { const st = this.settings; const fans = { ...st.fans }; fans[id] = { ...(fans[id] || st.template || {}), ...cfg }; this.save({ fans }); this._regulate(); }
   /** Profil anwenden: Vorlage für alle Lüfter, optional eigene Werte pro Lüfter */
   applyProfile(mb) { this.save({ template: mb.template || null, fans: JSON.parse(JSON.stringify(mb.perFan || {})) }); this._regulate(); }
@@ -177,7 +201,7 @@ class FanService extends EventEmitter {
     return {
       status: this.status, message: this.message, pawnio: this.pawnio, platform: process.platform,
       settings: this.settings, presets: PRESETS, critical: CRITICAL, minDuty: MIN_DUTY,
-      controls: this.controls.map((c) => ({ ...c, target: this.applied[c.id] ?? null })),
+      controls: this.controls.map((c) => ({ ...c, target: this.applied[c.id] ?? null, identifying: !!(this.ident && this.ident[c.id]) })),
       sensors: this.allSensors(), key: { cpu: k.cpu || null, gpu: k.gpu || null, liquid: k.liquid || null }, defaultSensor: this.defaultSensorId(),
     };
   }

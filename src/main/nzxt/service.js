@@ -40,12 +40,27 @@ class KrakenService extends EventEmitter {
     if (this.k.hasLcd && s.brightness !== null) await this.k.setBrightness(s.brightness).catch(() => {});
   }
   async applySpeed(ch, cfg) {
-    if (cfg.mode === 'fixed') return this.k.setFixed(ch, cfg.duty);
-    if (cfg.mode === 'curve' && Array.isArray(cfg.points)) return this.k.setCurve(ch, cfg.points);
-    const p = PRESETS[cfg.preset] || PRESETS.balanced;
-    return this.k.setCurve(ch, p[ch]);
+    // Stopp-Schutz: Werte zwischen 0 und Mindestleistung anheben (0 = gewollt aus bleibt erlaubt)
+    const stop = ((this.settings.minDuty || {})[ch]) || 0;
+    const lift = (d) => (d > 0 && d < stop ? stop : d);
+    if (cfg.mode === 'fixed') return this.k.setFixed(ch, lift(cfg.duty));
+    const pts = cfg.mode === 'curve' && Array.isArray(cfg.points) ? cfg.points : (PRESETS[cfg.preset] || PRESETS.balanced)[ch];
+    return this.k.setCurve(ch, pts.map(([t, d]) => [t, lift(d)]));
+  }
+  async setMinDuty(ch, v) {
+    const m = { ...(this.settings.minDuty || {}) }; if (v > 0) m[ch] = Math.min(90, v); else delete m[ch];
+    this.save({ minDuty: m });
+    if (this.k && this.k.connected) await this.applySpeed(ch, this.settings[ch]);
+    this.emit('changed');
   }
   _need() { if (!this.k || !this.k.connected) throw new Error('Kein NZXT Kraken verbunden.'); return this.k; }
+  /** Pumpe/Radiator erkennen: kurz hoch- und runterdrehen, danach wieder die normale Einstellung */
+  async identify(ch) {
+    const k = this._need();
+    const low = ch === 'pump' ? 30 : 20;
+    for (const v of [100, low, 100, low]) { await k.setFixed(ch, v); await new Promise((r) => setTimeout(r, 1700)); }
+    await this.applySpeed(ch, this.settings[ch]);
+  }
   async setSpeed(ch, cfg) { const k = this._need(); const s = this.settings; s[ch] = { ...s[ch], ...cfg }; this.save({ [ch]: s[ch] }); await this.applySpeed(ch, s[ch]); this.emit('changed'); }
   /** Profil anwenden; ohne verbundene Kraken nur speichern (wird beim Verbinden übernommen) */
   async applyProfile(kr) {

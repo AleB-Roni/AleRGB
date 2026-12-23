@@ -98,6 +98,11 @@ Pages.fans = {
     const draw = () => {
       body.innerHTML = '';
       const mode = cfg.mode || 'bios';
+      const rgbDevs = (App.state.devices || []);
+      const link = h('select', { style: { width: 'auto', fontSize: '12px', padding: '4px 26px 4px 8px' }, onchange: () => { cfg.rgb = link.value || null; set({ rgb: cfg.rgb }); if (cfg.rgb) api('fans:identify', c.id); } },
+        [h('option', { value: '' }, 'kein Licht verknüpft'), ...rgbDevs.map((x) => h('option', { value: x.id, selected: cfg.rgb === x.id }, esc(x.name)))]);
+      body.appendChild(h('div.row', { style: { marginTop: '10px', gap: '8px' } }, [h('span.small.muted', 'Licht dieses Lüfters:'), link]));
+      body.appendChild(stopGuard((d.settings.minDuty || {})[c.id] || 0, (v) => api('fans:minDuty', c.id, v)));
       body.appendChild(h('div.tabs', [['bios', 'BIOS'], ['fixed', 'Fest'], ['curve', 'Kurve']].map(([m, l]) => h('button' + (mode === m ? '.active' : ''), { onclick: () => { cfg.mode = m; if (m === 'curve' && !cfg.points) cfg.points = d.presets.balanced.points.map((p) => p.slice()); if (m === 'fixed' && !Number.isFinite(cfg.duty)) cfg.duty = 50; set({ mode: m, points: cfg.points, duty: cfg.duty }); draw(); } }, l))));
       if (mode === 'bios') body.appendChild(h('p.small.muted', 'Das Mainboard/BIOS regelt diesen Lüfter wie gewohnt.'));
       if (mode === 'fixed') {
@@ -123,6 +128,7 @@ Pages.fans = {
       h('div.row', { style: { flexWrap: 'nowrap' } }, [
         h('div.dev-icon', { html: icon('fan') }),
         h('div.grow', { style: { minWidth: 0 } }, [h('div.name', { title: c.id }, esc(name)), h('div.small.muted', esc(c.hardware))]),
+        h('button.btn.sm', { title: 'Lüfter dreht zweimal hoch und runter – verknüpftes Licht blinkt weiß', onclick: () => act(() => api('fans:identify', c.id), 'Achte auf den Lüfter: er dreht jetzt zweimal hoch …'), html: icon('zap') + 'Erkennen' }),
         h('button.btn.sm.ghost', { title: 'Umbenennen', onclick: async () => { const n = await modal({ title: 'Lüfter umbenennen', text: 'z.B. „CPU-Lüfter“, „Front unten“, „Heck“', input: true, value: name }); if (n !== null) { cfg.alias = n.trim() || null; set({ alias: cfg.alias }); App.rerender(); } }, html: icon('edit') }),
         h('div', { style: { textAlign: 'right' } }, [rpm, h('div', duty)]),
       ]),
@@ -134,6 +140,19 @@ Pages.fans = {
     return el;
   },
 };
+
+/** Regler „Stopp-Schutz“: Mindestleistung, unter die ein Lüfter nie geregelt wird */
+function stopGuard(value, onChange) {
+  const lab = h('b', value ? value + ' %' : 'aus');
+  const sl = slider({ min: 0, max: 80, step: 5, value });
+  sl.addEventListener('input', () => (lab.textContent = Number(sl.value) ? sl.value + ' %' : 'aus'));
+  sl.addEventListener('change', () => onChange(Number(sl.value)));
+  return h('details', { style: { marginTop: '10px' }, open: value > 0 }, [
+    h('summary.small.muted', { style: { cursor: 'pointer' } }, 'Stopp-Schutz (Lüfter bleibt bei wenig Leistung stehen?)'),
+    h('div.param', { style: { marginTop: '8px' } }, [h('label.pl', ['Mindestleistung', lab]), sl]),
+    h('p.small.dim', { style: { margin: '4px 0 0' } }, 'Bleibt der Lüfter unter einem Wert stehen, stell hier etwas darüber ein (z.B. 55 %, wenn er unter 50 % stoppt). Gilt für alle Profile. Zeigt die Drehzahl trotz Stillstand weiter etwas an, misst sie meist einen anderen Lüfter am selben Anschluss.'),
+  ]);
+}
 
 /** SVG-Kurveneditor: Temperatur (20–100 °C) → Leistung (%) mit ziehbaren Punkten */
 function curveEditor(points, minDuty, onChange) {

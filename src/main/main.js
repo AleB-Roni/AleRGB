@@ -177,6 +177,17 @@ function setupIpc() {
   h('fans:start', () => fans.start());
   h('fans:stop', () => fans.stop());
   h('fans:set', (id, cfg) => fans.setFan(id, cfg));
+  h('fans:minDuty', (id, v) => fans.setMinDuty(id, v));
+  h('kraken:minDuty', (ch, v) => kraken.setMinDuty(ch, v));
+  h('fans:identify', (id) => {
+    fans.identify(id);
+    const cfg = fans.settings.fans[id]; if (cfg && cfg.rgb) core.identifyDevice(cfg.rgb, 7000); // verknüpftes Licht blinkt mit
+  });
+  h('kraken:identify', (ch) => {
+    // Kraken-Lüfter blinken automatisch mit (RGB-Anschluss der Kraken)
+    if (ch === 'fan') for (const d of core.allDevices()) if (d.driver === 'nzxt' && /Kraken/i.test(d.vendor)) core.identifyDevice(d.id, 7000);
+    return kraken.identify(ch);
+  });
   h('fans:settings', (patch) => fans.save(patch));
   // GIF-Browser
   h('gif:hasKey', () => !!config.get('settings').giphyKey);

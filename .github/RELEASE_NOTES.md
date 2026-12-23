@@ -1,24 +1,16 @@
-## AleRGB 1.8.0 – Lüfterprofile
+## AleRGB 1.8.1 – Lüfter erkennen & Stopp-Schutz
 
-### Neu: Lüfterprofile (Seite *Lüfter* und Tray-Menü)
-Ein Klick schaltet **alle Mainboard-Lüfter sowie Pumpe und Radiator der Kraken** gleichzeitig um.
+### Neu: Lüfter erkennen
+- An jedem Lüfter (Seite *Lüfter*) und bei Pumpe und Radiator der Kraken gibt es den Button **„Erkennen“**. Der Lüfter **dreht zweimal deutlich hoch und wieder runter** (etwa 7 Sekunden). Danach gilt wieder die normale Einstellung.
+- **Licht verknüpfen:** Pro Lüfter kannst du das passende RGB-Gerät auswählen („Licht dieses Lüfters“). Beim Erkennen **blinkt dann auch sein Licht weiß**. Bei der Kraken blinken die Radiator-Lüfter automatisch mit.
 
-| Profil | Gehäuse-/Mainboard-Lüfter | Kraken-Radiator | Kraken-Pumpe |
-|---|---|---|---|
-| **Lautlos 20 %** | fest 20 % | fest 20 % | leise Kurve |
-| **Leise** | flache Kurve | leise Kurve | leise |
-| **Ausgewogen** *(empfohlen)* | Standardkurve | Standard | Standard |
-| **Leistung** | steile Kurve | steil | hoch |
-| **Volle Leistung** | 100 % | 100 % | 100 % |
-| **Lüfter aus bis 55 °C** | 0 %, ab 55 °C CPU hochfahrend | 0 % bis 40 °C Wasser | leise (läuft immer) |
-| **BIOS-Standard** | BIOS steuert | Ausgewogen | Ausgewogen |
+> Drehzahl- und Lichtkabel eines Lüfters stecken meist an verschiedenen Anschlüssen. Welche zusammengehören, kann kein Programm erkennen. Deshalb verknüpfst du sie einmal selbst.
 
-- **Eigene Profile:** Lüfter nach Wunsch einstellen und mit **„Aktuelles als Profil speichern“** sichern, z. B. „Silent Nacht“ oder „Gaming“. Eigene Profile lassen sich überschreiben, umbenennen und löschen.
-- Nach dem Wechsel kannst du einzelne Lüfter weiter anpassen. Das Profil gilt dann als Vorlage für alle übrigen Lüfter.
-- Auch im **Tray-Menü** gibt es jetzt den Punkt „Lüfterprofil“.
-
-### Sicherheit
-Der **Notlauf bleibt bei jedem Profil aktiv**, auch bei „Lautlos“ und „Lüfter aus“: Ab CPU 90 °C, GPU 88 °C oder Wasser 50 °C laufen alle gesteuerten Lüfter mit 100 %, die Kraken zusätzlich ab 59 °C Wasser. **Die Pumpe läuft nie unter 20 %.**
+### Neu: Stopp-Schutz
+Manche Lüfter bleiben unter einer bestimmten Leistung stehen. Unter **„Stopp-Schutz“** stellst du pro Lüfter eine **Mindestleistung** ein, z. B. 55 %, wenn er unter 50 % stoppt.
+- Die Mindestleistung gilt für **alle Lüfterprofile und Kurven**. Ein gewolltes „Aus“ (0 %) bleibt erlaubt.
+- Das gibt es für Mainboard-Lüfter sowie für Pumpe und Radiator der Kraken.
+- Zeigt ein Lüfter trotz Stillstand weiter eine Drehzahl an, misst diese meist einen anderen Lüfter am selben Anschluss, z. B. bei Splittern oder Lüfterketten.
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.8.0.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.8.1.exe` von dieser Seite herunterladen.

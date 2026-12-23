@@ -125,7 +125,7 @@ class Core extends EventEmitter {
     devs.forEach((d) => { all[d.id] = all[d.id] || { enabled: true, brightness: 100 }; all[d.id].rect = this._autoRect(d); });
     this.config.set('devices', all); this.emit('state');
   }
-  identifyDevice(id) { this.identify.set(id, Date.now() + 3000); }
+  identifyDevice(id, ms = 3000) { this.identify.set(id, Date.now() + ms); }
   _devicesChanged() { clearTimeout(this._dc); this._dc = setTimeout(() => this.emit('state'), 50); }
 
   // ---------------- Anschluss-Scanner ----------------
