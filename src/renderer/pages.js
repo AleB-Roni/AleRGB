@@ -20,6 +20,22 @@ Pages.devices = {
       h('button.btn', { onclick: () => act(() => api('drivers:rescan'), 'Suche neu gestartet …'), html: icon('refresh') + 'Neu suchen' }),
       h('button.btn.primary', { onclick: () => Scanner.open(), html: icon('search') + 'Anschlüsse scannen' }),
     ]));
+    // Andere RGB-Programme blockieren Geräte → deutlich warnen
+    for (const c of App.conflicts || []) root.appendChild(h('div.note.warn', { style: { marginBottom: '14px' } }, [h('span', { html: icon('alert') }), h('div.grow', [
+      h('b', `${esc(c.name)} läuft gerade`),
+      h('div.small.muted', `Es steuert dieselben Geräte (${esc(c.affects)}) und überschreibt AleRGBs Farben – betroffene Geräte bleiben bei den alten Farben oder werden nicht gefunden. ${esc(c.autostart || '')}`),
+    ]), h('button.btn.sm.primary', { onclick: async (e) => {
+      e.target.disabled = true;
+      try { await act(() => api('conflicts:kill', c.id), (r) => r.message); }
+      catch (err) {
+        // Dienste (z.B. ASUS LightingService) brauchen Adminrechte
+        if (/Adminrechte/.test(err.message)) {
+          const ok = await modal({ title: `${c.name} mit Adminrechten beenden?`, text: 'Windows fragt einmal nach Adminrechten. Danach werden die Programme beendet und der zugehörige Dienst gestoppt.' + (c.services ? '<br><br>Zusätzlich wird der <b>Autostart des Dienstes abgeschaltet</b>, damit er nach einem Neustart nicht wieder dazwischenfunkt. (Rückgängig: Windows „Dienste“ → ' + esc(c.services.join(', ')) + ' → Starttyp „Automatisch“.)' : ''), okLabel: 'Mit Adminrechten beenden' });
+          if (ok) await act(() => api('conflicts:kill', c.id, true, true), (r) => r.message).catch(() => {});
+        }
+      }
+      e.target.disabled = false;
+    } }, `${esc(c.name)} beenden`)]));
     if (!devs.length) {
       root.appendChild(h('div.card.empty', [
         h('div.big', { html: icon('devices') }),

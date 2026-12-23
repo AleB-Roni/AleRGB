@@ -360,6 +360,13 @@ class OpenRGBDriver extends Driver {
     setTimeout(() => this._enumerate().catch(() => {}), 700);
   }
 
+  /** Was OpenRGB gefunden hat – für „Diagnose kopieren“ */
+  report() {
+    return {
+      admin: !!this.config.admin, exe: this.exe || this.config.exePath || null, notInstalled: !!this.notInstalled, protocol: this.proto,
+      controllers: (this.ctrls || []).map((c) => ({ name: c.name, vendor: c.vendor, type: TYPES[c.type] || c.type, location: c.location, activeMode: (c.modes[c.activeMode] || {}).name, modes: c.modes.map((m) => m.name), zones: c.zones.map((z) => ({ name: z.name, leds: z.count, min: z.min, max: z.max, resizable: !!z.resizable })) })),
+    };
+  }
   async stop() { this.stopped = true; clearTimeout(this._relist); if (this.client) { this.client.onClose = null; this.client.close(); } this.clearDevices(); this.setStatus('stopped'); }
   async diagnose() {
     const out = [];

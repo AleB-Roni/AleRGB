@@ -121,6 +121,11 @@ async function runDiagnostics(core) {
   if (corsairBoth) items.push({ level: 'warn', text: 'Corsair-Geräte werden doppelt angesteuert (iCUE-SDK UND OpenRGB). In OpenRGB die Corsair-Geräte deaktivieren oder den iCUE-Treiber ausschalten.' });
   if (smb && !smb.pawnio && !smb.winring0 && byVendor.size) items.push({ level: 'info', text: 'Für RAM- und Mainboard-RGB über SMBus benötigt OpenRGB den Treiber „PawnIO“ (wird vom aktuellen OpenRGB-Installer angeboten). Ohne ihn werden RAM-Riegel oft nicht gefunden.' });
   const orgb = core.drivers.get('openrgb');
+  if (orgb && orgb.status === 'ok') {
+    const ctrls = orgb.ctrls || [];
+    const asus = ctrls.filter((c) => /asus|aura|rog/i.test(c.name + c.vendor));
+    if (asus.length) items.push({ level: 'info', text: `OpenRGB findet ${ctrls.length} Controller, davon ASUS: ${asus.map((c) => `${c.name} [${c.zones.map((z) => `${z.name}: ${z.count} LEDs`).join(', ')}]`).join(' · ')}` });
+  }
   if (orgb && orgb.status === 'ok' && !orgb.config.admin && !core.allDevices().some((d) => d.driver === 'openrgb' && d.type === 'motherboard' && !/Header/i.test(d.name)))
     items.push({ level: 'warn', text: 'Mainboard-Onboard-Licht oder RAM fehlen? Diese hängen am SMBus und brauchen OpenRGB mit Adminrechten (plus PawnIO-Treiber). Unter Integrationen → OpenRGB „Mit Adminrechten neu starten“ klicken.' });
   if (orgb && orgb.status === 'ok' && !core.allDevices().some((d) => d.driver === 'openrgb' && (d.type === 'ram' || d.type === 'motherboard')))
@@ -128,6 +133,7 @@ async function runDiagnostics(core) {
   const reports = {};
   for (const [id, d] of core.drivers) if (typeof d.report === 'function') { try { reports[id] = d.report(); } catch {} }
   if (core.kraken && core.kraken.k) reports.kraken = { model: core.kraken.k.model && core.kraken.k.model.name, fw: core.kraken.k.fw, probe: core.kraken.k.probe };
+  if (core.conflicts) reports.conflicts = core.conflicts.state();
   reports.drivers = [...core.drivers].map(([id, d]) => ({ id, enabled: d.config.enabled, status: d.status, message: d.message, devices: d.devices.size }));
   return { platform: process.platform, version: require('electron').app.getVersion(), reports, hardware, software, items, usbCount: usb.length, unknownUsb: usb.filter((d) => !VENDORS[d.vid]).length };
 }

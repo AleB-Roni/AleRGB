@@ -11,6 +11,8 @@ const App = {
     window.spectra.on('log', (l) => Pages.studio.onLog && Pages.studio.onLog(l));
     window.spectra.on('update', (u) => { this.update = u; this.renderUpdateBadge(); if (this.page === 'settings' && Pages.settings.updateBox) Pages.settings.renderUpdate(); });
     window.spectra.on('go', (p) => this.go(p));
+    window.spectra.on('conflicts', (c) => { this.conflicts = c; if (this.page === 'devices') this.rerender(); });
+    api('conflicts:get').then((c) => { this.conflicts = c; if (c.length && this.page === 'devices') this.rerender(); }).catch(() => {});
     api('update:get').then((u) => { this.update = u; this.renderUpdateBadge(); }).catch(() => {});
     window.spectra.on('fans', (f) => { Pages.fans.data = f; if (this.page === 'fans') Pages.fans.update(); });
     window.spectra.on('kraken', (k) => { Pages.kraken.data = k; if (this.page === 'kraken') Pages.kraken.update(); });

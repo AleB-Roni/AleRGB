@@ -12,6 +12,7 @@ const gifs = require('./gifs');
 const { FanService } = require('./fans/service');
 const { FanProfiles } = require('./fans/profiles');
 const { Updater } = require('./updater');
+const { Conflicts } = require('./conflicts');
 
 const DEMO = process.argv.includes('--demo');
 const HIDDEN = process.argv.includes('--hidden');
@@ -21,7 +22,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
-let win, tray, core, config, library, canvas, kraken, fans, updater, fanProfiles;
+let win, tray, core, config, library, canvas, kraken, fans, updater, fanProfiles, conflicts;
 const logs = [];
 function log(level, msg) {
   const e = { t: Date.now(), level, msg: String(msg) };
@@ -154,6 +155,14 @@ function setupIpc() {
   h('kraken:orientation', (deg) => kraken.setOrientation(deg));
   h('kraken:liquid', () => kraken.showLiquid());
   h('kraken:retry', () => kraken.retry());
+  // Andere RGB-Software
+  h('conflicts:get', () => conflicts.state());
+  h('conflicts:kill', async (id, admin, disable) => {
+    const r = admin ? await conflicts.killAdmin(id, disable) : await conflicts.kill(id);
+    // Geräte, die das andere Programm blockiert hat, neu einlesen
+    setTimeout(() => { for (const d of ['openrgb', 'nzxt', 'nollie']) if (core.drivers.get(d) && core.drivers.get(d).config.enabled) core.restartDriver(d).catch(() => {}); }, 1500);
+    return r;
+  });
   // Lüfterprofile
   const fpChanged = () => { send('fans', fans.state()); updateTray(); };
   h('fanprof:list', () => fanProfiles.list());
@@ -224,6 +233,10 @@ app.whenReady().then(async () => {
   kraken.on('changed', () => send('kraken', kraken.state()));
   kraken.start();
   core.kraken = kraken;
+  conflicts = new Conflicts(log);
+  conflicts.on('changed', () => send('conflicts', conflicts.state()));
+  conflicts.start();
+  core.conflicts = conflicts;
   updater = new Updater(config, log);
   updater.on('changed', () => { send('update', updater.publicState()); updateTray(); });
   updater.start();

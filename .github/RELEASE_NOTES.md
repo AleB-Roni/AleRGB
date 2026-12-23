@@ -1,16 +1,11 @@
-## AleRGB 1.8.1 – Lüfter erkennen & Stopp-Schutz
+## AleRGB 1.8.2 – Andere RGB-Programme erkennen
 
-### Neu: Lüfter erkennen
-- An jedem Lüfter (Seite *Lüfter*) und bei Pumpe und Radiator der Kraken gibt es den Button **„Erkennen“**. Der Lüfter **dreht zweimal deutlich hoch und wieder runter** (etwa 7 Sekunden). Danach gilt wieder die normale Einstellung.
-- **Licht verknüpfen:** Pro Lüfter kannst du das passende RGB-Gerät auswählen („Licht dieses Lüfters“). Beim Erkennen **blinkt dann auch sein Licht weiß**. Bei der Kraken blinken die Radiator-Lüfter automatisch mit.
-
-> Drehzahl- und Lichtkabel eines Lüfters stecken meist an verschiedenen Anschlüssen. Welche zusammengehören, kann kein Programm erkennen. Deshalb verknüpfst du sie einmal selbst.
-
-### Neu: Stopp-Schutz
-Manche Lüfter bleiben unter einer bestimmten Leistung stehen. Unter **„Stopp-Schutz“** stellst du pro Lüfter eine **Mindestleistung** ein, z. B. 55 %, wenn er unter 50 % stoppt.
-- Die Mindestleistung gilt für **alle Lüfterprofile und Kurven**. Ein gewolltes „Aus“ (0 %) bleibt erlaubt.
-- Das gibt es für Mainboard-Lüfter sowie für Pumpe und Radiator der Kraken.
-- Zeigt ein Lüfter trotz Stillstand weiter eine Drehzahl an, misst diese meist einen anderen Lüfter am selben Anschluss, z. B. bei Splittern oder Lüfterketten.
+### Neu
+- **Konflikt-Erkennung:** AleRGB prüft alle 15 Sekunden, ob andere RGB-Programme laufen: **SignalRGB, ASUS Armoury Crate / LightingService, MSI Center, Gigabyte RGB Fusion, ASRock Polychrome, Lian Li L-Connect, NZXT CAM**. Laufen sie parallel, überschreiben sie AleRGBs Farben oder sperren Geräte. Dann bleiben Lüfter bei alten Farben, und Mainboard-Licht wird nicht gefunden.
+  - Auf der Seite **Geräte** erscheint dann ein Hinweis mit dem Button **„… beenden“**.
+  - **Windows-Dienste** wie ASUS *LightingService* lassen sich **mit Adminrechten** beenden. Auf Wunsch wird ihr Autostart abgeschaltet, das lässt sich in Windows unter „Dienste“ jederzeit rückgängig machen.
+  - Danach liest AleRGB die betroffenen Geräte automatisch neu ein.
+- **Erweiterte Diagnose:** „Diagnose kopieren“ enthält jetzt alle Controller, die OpenRGB findet, mit Zonen und LED-Zahlen, den Admin-Status und laufende RGB-Programme.
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.8.1.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.8.2.exe` von dieser Seite herunterladen.
