@@ -10,6 +10,7 @@ const { runDiagnostics } = require('./diagnostics');
 const KrakenService = require('./nzxt/service');
 const gifs = require('./gifs');
 const { FanService } = require('./fans/service');
+const { Updater } = require('./updater');
 
 const DEMO = process.argv.includes('--demo');
 const HIDDEN = process.argv.includes('--hidden');
@@ -19,7 +20,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
-let win, tray, core, config, library, canvas, kraken, fans;
+let win, tray, core, config, library, canvas, kraken, fans, updater;
 const logs = [];
 function log(level, msg) {
   const e = { t: Date.now(), level, msg: String(msg) };
@@ -68,6 +69,8 @@ function updateTray() {
     { label: 'Effekt', submenu: fav.map((e) => ({ label: e.name, type: 'radio', checked: config.get('effect').key === e.key, click: () => core.setEffect({ key: e.key }) })) },
     { label: 'Profil', enabled: config.get('profiles').length > 0, submenu: config.get('profiles').map((p) => ({ label: p.name, type: 'radio', checked: config.get('activeProfile') === p.id, click: () => core.applyProfile(p.id) })) },
     { type: 'separator' },
+    ...(updater && updater.state.status === 'ready' ? [{ label: `Update ${updater.state.latest} installieren & neu starten`, click: () => updater.install() }] : []),
+    ...(updater && updater.state.status === 'available' ? [{ label: `Update ${updater.state.latest} verfügbar – öffnen`, click: () => { win.show(); win.webContents.send('go', 'settings'); } }] : []),
     { label: 'Beenden', click: () => { app.isQuitting = true; app.quit(); } },
   ]);
   tray.setContextMenu(menu);
@@ -149,6 +152,12 @@ function setupIpc() {
   h('kraken:orientation', (deg) => kraken.setOrientation(deg));
   h('kraken:liquid', () => kraken.showLiquid());
   h('kraken:retry', () => kraken.retry());
+  // Updates
+  h('update:get', () => updater.publicState());
+  h('update:check', () => updater.check(false).then(() => updater.publicState()));
+  h('update:download', () => updater.download());
+  h('update:install', () => updater.install());
+  h('update:settings', (patch) => updater.save(patch));
   // Anschluss-Scanner
   h('scan:ports', () => core.scanPorts());
   h('scan:begin', (id) => core.scanBegin(id));
@@ -195,6 +204,9 @@ app.whenReady().then(async () => {
   kraken.on('changed', () => send('kraken', kraken.state()));
   kraken.start();
   core.kraken = kraken;
+  updater = new Updater(config, log);
+  updater.on('changed', () => { send('update', updater.publicState()); updateTray(); });
+  updater.start();
   fans = new FanService(config, log, process.env.ALERGB_FAN_HELPER ? { helperCmd: JSON.parse(process.env.ALERGB_FAN_HELPER) } : {});
   // Wassertemperatur der Kraken als zusätzlicher Kurven-Sensor
   fans.extraSensors = () => { const st = kraken.k && kraken.k.status; return st ? [{ id: 'kraken:liquid', name: 'Wassertemperatur (Kraken)', hardware: kraken.k.model.name, hwType: 'Kraken', type: 'Temperature', value: st.temp }] : []; };
@@ -218,5 +230,8 @@ app.on('before-quit', async (e) => {
   globalShortcut.unregisterAll();
   try { config.flush(); core.stop(); if (kraken) await kraken.stop(); if (fans) await fans.stop(); await Promise.race([core.stopAll(), new Promise((r) => setTimeout(r, 2500))]); } catch {}
   canvas.unload();
+  // Bereits heruntergeladenes Update beim normalen Beenden still installieren
+  // (app.exit() löst kein 'quit' aus, daher hier selbst anstoßen)
+  try { if (updater && updater.state.status === 'ready' && updater.settings.installOnQuit !== false) require('electron-updater').autoUpdater.install(true, false); } catch {}
   app.exit(0);
 });

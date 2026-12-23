@@ -1,5 +1,5 @@
 const { contextBridge, ipcRenderer, webUtils } = require('electron');
-const EVENTS = ['state', 'preview', 'log', 'kraken', 'fans'];
+const EVENTS = ['state', 'preview', 'log', 'kraken', 'fans', 'update', 'go'];
 contextBridge.exposeInMainWorld('spectra', {
   invoke: async (ch, ...args) => {
     const r = await ipcRenderer.invoke(ch, ...args);

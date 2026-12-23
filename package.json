@@ -1,7 +1,7 @@
 {
   "name": "alergb",
   "productName": "AleRGB",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Universelle RGB-Steuerung für Windows – OpenRGB, Razer Chroma, Corsair iCUE, Logitech G HUB, SteelSeries GG, WLED, Philips Hue, Nanoleaf, Govee, Yeelight",
   "main": "src/main/main.js",
   "author": "AleB-Roni",
@@ -74,7 +74,18 @@
       "runAfterFinish": true
     },
     "afterPack": "scripts/after-pack.js",
-    "npmRebuild": false
+    "npmRebuild": false,
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "AleB-Roni",
+        "repo": "AleRGB",
+        "releaseType": "release"
+      }
+    ]
   },
-  "repository": "https://github.com/AleB-Roni/AleRGB"
+  "repository": "https://github.com/AleB-Roni/AleRGB",
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  }
 }

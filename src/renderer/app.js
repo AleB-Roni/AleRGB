@@ -9,6 +9,9 @@ const App = {
     window.spectra.on('state', (s) => this.onState(s));
     window.spectra.on('preview', (p) => this.onPreview(p));
     window.spectra.on('log', (l) => Pages.studio.onLog && Pages.studio.onLog(l));
+    window.spectra.on('update', (u) => { this.update = u; this.renderUpdateBadge(); if (this.page === 'settings' && Pages.settings.updateBox) Pages.settings.renderUpdate(); });
+    window.spectra.on('go', (p) => this.go(p));
+    api('update:get').then((u) => { this.update = u; this.renderUpdateBadge(); }).catch(() => {});
     window.spectra.on('fans', (f) => { Pages.fans.data = f; if (this.page === 'fans') Pages.fans.update(); });
     window.spectra.on('kraken', (k) => { Pages.kraken.data = k; if (this.page === 'kraken') Pages.kraken.update(); });
     document.getElementById('powerBtn').innerHTML = icon('power');
@@ -45,6 +48,15 @@ const App = {
     const fx = s.effects.find((e) => e.key === s.effect.key);
     document.getElementById('tbEffect').innerHTML = `Effekt: <b>${esc(fx ? fx.name : '—')}</b>`;
     document.getElementById('sideEffectName').textContent = fx ? fx.name : '—';
+  },
+  /** Kleiner Hinweis in der Seitenleiste, sobald ein Update bereitsteht */
+  renderUpdateBadge() {
+    const u = this.update; let el = document.getElementById('updBadge');
+    const show = u && ['available', 'downloading', 'ready'].includes(u.status);
+    if (!show) { if (el) el.remove(); return; }
+    if (!el) { el = h('button.upd-badge', { id: 'updBadge', onclick: () => this.go('settings') }); document.querySelector('.sidebar').insertBefore(el, document.querySelector('.side-preview')); }
+    el.innerHTML = icon('download') + `<span>${u.status === 'ready' ? `Update ${esc(u.latest)} bereit – neu starten` : u.status === 'downloading' ? `Update wird geladen … ${u.progress} %` : `Update ${esc(u.latest)} verfügbar`}</span>`;
+    el.classList.toggle('ready', u.status === 'ready');
   },
   go(id) {
     if ((this.page === 'studio' || this.page === 'kraken' || this.page === 'fans') && id !== 'studio') Pages.studio.leave();

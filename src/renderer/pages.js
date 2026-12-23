@@ -444,11 +444,36 @@ Pages.diagnostics = {
   async run() { this.running = true; App.rerender(); try { this.result = await api('diag:run'); } catch (e) { toast(e.message, 'error'); } this.running = false; App.rerender(); },
 };
 
+const UPDATE_TEXT = {
+  idle: 'Noch nicht gesucht.', checking: 'Suche nach Updates …', uptodate: 'Du hast die neueste Version.', available: 'Ein Update ist verfügbar.',
+  downloading: 'Update wird heruntergeladen …', ready: 'Update heruntergeladen – bereit zur Installation.', error: 'Fehler bei der Update-Suche.', unsupported: 'Updates gibt es nur in der installierten App.',
+};
 // ======================================================================
 // Einstellungen
 // ======================================================================
 Pages.settings = {
   title: 'Einstellungen', icon: 'settings',
+  renderUpdate() {
+    const box = this.updateBox; if (!box || !box.isConnected) return;
+    const u = App.update || { status: 'idle', current: '?', settings: {} };
+    const item = (t, d, ctl) => h('div.item', [h('div.t', [h('div', t), h('div', d)]), ctl]);
+    let action = null;
+    if (u.status === 'available') action = h('button.btn.primary', { onclick: () => act(() => api('update:download')), html: icon('download') + `Version ${esc(u.latest)} herunterladen` });
+    else if (u.status === 'ready') action = h('button.btn.primary', { onclick: () => act(() => api('update:install')), html: icon('refresh') + 'Jetzt neu starten & installieren' });
+    else if (u.status !== 'unsupported') action = h('button.btn', { disabled: u.status === 'checking' || u.status === 'downloading', onclick: () => act(() => api('update:check'), (r) => (r.status === 'uptodate' ? 'Du hast die neueste Version.' : r.status === 'available' ? `Version ${r.latest} ist verfügbar.` : '')), html: icon('refresh') + 'Nach Updates suchen' });
+    const status = (UPDATE_TEXT[u.status] || '') + (u.error ? ' ' + u.error : '') + (u.checkedAt ? ` · zuletzt geprüft ${new Date(u.checkedAt).toLocaleTimeString()}` : '');
+    box.innerHTML = '';
+    box.append(item(`AleRGB ${esc(u.current)}`, esc(status), action));
+    if (u.status === 'downloading' || u.status === 'ready') box.append(h('div.item', [h('div.grow', [h('div.fan-bar', h('div.fan-bar-fill', { style: { width: (u.progress || 0) + '%' } })), h('div.small.muted', { style: { marginTop: '6px' } }, `${u.progress || 0} %`)])]));
+    if (u.notes && ['available', 'downloading', 'ready'].includes(u.status)) box.append(h('div.item', [h('div.t', [h('div', `Neu in ${esc(u.latest)}`), h('div', { style: { whiteSpace: 'pre-wrap', maxHeight: '220px', overflow: 'auto', lineHeight: 1.5 } }, esc(u.notes))])]));
+    if (u.status !== 'unsupported') {
+      const st = u.settings || {};
+      box.append(
+        item('Automatisch nach Updates suchen', 'Beim Start und alle 6 Stunden auf GitHub prüfen.', toggle(st.autoCheck !== false, (v) => api('update:settings', { autoCheck: v }))),
+        item('Updates automatisch herunterladen', 'Neue Versionen im Hintergrund laden. Installiert wird beim nächsten Beenden oder per Klick.', toggle(!!st.autoDownload, (v) => api('update:settings', { autoDownload: v }))),
+      );
+    }
+  },
   render(root) {
     const s = App.state.settings;
     const set = (k) => (v) => api('settings:update', { [k]: v });
@@ -457,6 +482,10 @@ Pages.settings = {
     fps.addEventListener('input', () => (fv.textContent = fps.value + ' FPS')); fps.addEventListener('change', () => set('fps')(Number(fps.value)));
     const sm = slider({ min: 0, max: 1, step: 0.05, value: s.screenSmoothing }); sm.addEventListener('change', () => set('screenSmoothing')(Number(sm.value)));
     root.appendChild(h('div.page-head', [h('div', [h('h1', 'Einstellungen'), h('p', 'Verhalten, Leistung und Automatisierung.')])]));
+    root.appendChild(h('h3', 'Updates'));
+    this.updateBox = h('div.card.set-list', { style: { marginBottom: '26px' } });
+    root.appendChild(this.updateBox);
+    this.renderUpdate();
     root.appendChild(h('h3', 'Allgemein'));
     root.appendChild(h('div.card.set-list', [
       item('Mit Windows starten', 'Startet AleRGB minimiert im Infobereich.', toggle(s.autostart, set('autostart'))),

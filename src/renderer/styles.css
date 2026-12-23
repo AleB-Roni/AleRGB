@@ -277,3 +277,9 @@ kbd { font: 11px Consolas, monospace; padding: 2px 6px; border-radius: 5px; bord
 .scan-hero h2 { margin: 0 0 6px; }
 .scan-anim { width: 84px; height: 84px; flex: none; border-radius: 50%; background: conic-gradient(#ff2d75, #ffb800, #22d3ee, #8b5cf6, #ff2d75); animation: scanspin 1.2s linear infinite, pulse .5s infinite; -webkit-mask: radial-gradient(circle, transparent 52%, #000 54%); mask: radial-gradient(circle, transparent 52%, #000 54%); }
 @keyframes scanspin { to { transform: rotate(360deg); } }
+
+/* ---------- Update-Hinweis ---------- */
+.upd-badge { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(139,92,246,.45); background: rgba(139,92,246,.14); color: var(--text); cursor: pointer; text-align: left; font-size: 12.5px; }
+.upd-badge:hover { background: rgba(139,92,246,.24); }
+.upd-badge.ready { border-color: rgba(52,211,153,.5); background: rgba(52,211,153,.14); }
+.upd-badge .ic svg { width: 16px; height: 16px; }
