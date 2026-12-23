@@ -41,11 +41,19 @@ class KrakenService extends EventEmitter {
   }
   async applySpeed(ch, cfg) {
     if (cfg.mode === 'fixed') return this.k.setFixed(ch, cfg.duty);
+    if (cfg.mode === 'curve' && Array.isArray(cfg.points)) return this.k.setCurve(ch, cfg.points);
     const p = PRESETS[cfg.preset] || PRESETS.balanced;
     return this.k.setCurve(ch, p[ch]);
   }
   _need() { if (!this.k || !this.k.connected) throw new Error('Kein NZXT Kraken verbunden.'); return this.k; }
   async setSpeed(ch, cfg) { const k = this._need(); const s = this.settings; s[ch] = { ...s[ch], ...cfg }; this.save({ [ch]: s[ch] }); await this.applySpeed(ch, s[ch]); this.emit('changed'); }
+  /** Profil anwenden; ohne verbundene Kraken nur speichern (wird beim Verbinden übernommen) */
+  async applyProfile(kr) {
+    // ersetzen statt mischen, damit keine alten Kurvenpunkte hängen bleiben (feste Leistung bleibt als Startwert)
+    for (const ch of ['pump', 'fan']) if (kr[ch]) this.save({ [ch]: { ...DEFAULTS[ch], duty: this.settings[ch].duty, ...kr[ch] } });
+    if (this.k && this.k.connected) for (const ch of this.k.channels()) if (kr[ch]) await this.applySpeed(ch, this.settings[ch]).catch((e) => this.log('warn', `Kraken ${ch}: ${e.message}`));
+    this.emit('changed');
+  }
   async setBrightness(v) { const k = this._need(); await k.setBrightness(v); this.save({ brightness: v }); this.emit('changed'); }
   async setOrientation(deg) { const k = this._need(); await k.setOrientation(deg); this.save({ orientation: deg }); this.emit('changed'); }
   async showLiquid() { const k = this._need(); await k.showLiquid(); this.save({ display: 'liquid' }); this.emit('changed'); }

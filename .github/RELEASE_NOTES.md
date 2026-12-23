@@ -1,12 +1,24 @@
-## AleRGB 1.7.3 – Mainboard-Beleuchtung & RAM
+## AleRGB 1.8.0 – Lüfterprofile
 
-### Neu
-- **OpenRGB mit Adminrechten starten.** Das Onboard-Licht des Mainboards (bei vielen ASUS-, MSI- und Gigabyte-Boards) und RAM-Riegel hängen am SMBus. Den erreicht OpenRGB nur mit Adminrechten.
-  - Neuer Button **„Mit Adminrechten neu starten“** im Anschluss-Scanner und unter *Integrationen → OpenRGB*. AleRGB beendet OpenRGB und startet es mit Adminrechten neu. Danach erscheinen Mainboard und RAM nach etwa 10 bis 20 Sekunden.
-  - Die Einstellung wird gespeichert. Windows fragt beim nächsten PC-Start einmal nach Adminrechten.
-- Der **Kompatibilitäts-Check** weist darauf hin, wenn Mainboard-Licht oder RAM fehlen, weil die Adminrechte fehlen.
+### Neu: Lüfterprofile (Seite *Lüfter* und Tray-Menü)
+Ein Klick schaltet **alle Mainboard-Lüfter sowie Pumpe und Radiator der Kraken** gleichzeitig um.
 
-> Zusätzlich muss der Treiber **PawnIO** installiert sein. Der OpenRGB-Installer bietet ihn an, alternativ gibt es ihn auf pawnio.eu.
+| Profil | Gehäuse-/Mainboard-Lüfter | Kraken-Radiator | Kraken-Pumpe |
+|---|---|---|---|
+| **Lautlos 20 %** | fest 20 % | fest 20 % | leise Kurve |
+| **Leise** | flache Kurve | leise Kurve | leise |
+| **Ausgewogen** *(empfohlen)* | Standardkurve | Standard | Standard |
+| **Leistung** | steile Kurve | steil | hoch |
+| **Volle Leistung** | 100 % | 100 % | 100 % |
+| **Lüfter aus bis 55 °C** | 0 %, ab 55 °C CPU hochfahrend | 0 % bis 40 °C Wasser | leise (läuft immer) |
+| **BIOS-Standard** | BIOS steuert | Ausgewogen | Ausgewogen |
+
+- **Eigene Profile:** Lüfter nach Wunsch einstellen und mit **„Aktuelles als Profil speichern“** sichern, z. B. „Silent Nacht“ oder „Gaming“. Eigene Profile lassen sich überschreiben, umbenennen und löschen.
+- Nach dem Wechsel kannst du einzelne Lüfter weiter anpassen. Das Profil gilt dann als Vorlage für alle übrigen Lüfter.
+- Auch im **Tray-Menü** gibt es jetzt den Punkt „Lüfterprofil“.
+
+### Sicherheit
+Der **Notlauf bleibt bei jedem Profil aktiv**, auch bei „Lautlos“ und „Lüfter aus“: Ab CPU 90 °C, GPU 88 °C oder Wasser 50 °C laufen alle gesteuerten Lüfter mit 100 %, die Kraken zusätzlich ab 59 °C Wasser. **Die Pumpe läuft nie unter 20 %.**
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.7.3.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.8.0.exe` von dieser Seite herunterladen.

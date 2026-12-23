@@ -10,6 +10,7 @@ const { runDiagnostics } = require('./diagnostics');
 const KrakenService = require('./nzxt/service');
 const gifs = require('./gifs');
 const { FanService } = require('./fans/service');
+const { FanProfiles } = require('./fans/profiles');
 const { Updater } = require('./updater');
 
 const DEMO = process.argv.includes('--demo');
@@ -20,7 +21,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); process.exit(0); }
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 app.commandLine.appendSwitch('disable-background-timer-throttling');
 
-let win, tray, core, config, library, canvas, kraken, fans, updater;
+let win, tray, core, config, library, canvas, kraken, fans, updater, fanProfiles;
 const logs = [];
 function log(level, msg) {
   const e = { t: Date.now(), level, msg: String(msg) };
@@ -68,6 +69,7 @@ function updateTray() {
     { label: 'Helligkeit', submenu: [100, 75, 50, 25, 10].map((v) => ({ label: v + ' %', type: 'radio', checked: s.brightness === v, click: () => setSettings({ brightness: v }) })) },
     { label: 'Effekt', submenu: fav.map((e) => ({ label: e.name, type: 'radio', checked: config.get('effect').key === e.key, click: () => core.setEffect({ key: e.key }) })) },
     { label: 'Profil', enabled: config.get('profiles').length > 0, submenu: config.get('profiles').map((p) => ({ label: p.name, type: 'radio', checked: config.get('activeProfile') === p.id, click: () => core.applyProfile(p.id) })) },
+    ...(fanProfiles ? [{ label: 'Lüfterprofil', submenu: [...fanProfiles.list().builtin, ...fanProfiles.list().custom].map((p) => ({ label: p.name, type: 'radio', checked: fanProfiles.active === p.id, click: () => fanProfiles.apply(p.id).then(() => { send('fans', fans.state()); updateTray(); }).catch((e) => log('warn', e.message)) })) }] : []),
     { type: 'separator' },
     ...(updater && updater.state.status === 'ready' ? [{ label: `Update ${updater.state.latest} installieren & neu starten`, click: () => updater.install() }] : []),
     ...(updater && updater.state.status === 'available' ? [{ label: `Update ${updater.state.latest} verfügbar – öffnen`, click: () => { win.show(); win.webContents.send('go', 'settings'); } }] : []),
@@ -152,6 +154,13 @@ function setupIpc() {
   h('kraken:orientation', (deg) => kraken.setOrientation(deg));
   h('kraken:liquid', () => kraken.showLiquid());
   h('kraken:retry', () => kraken.retry());
+  // Lüfterprofile
+  const fpChanged = () => { send('fans', fans.state()); updateTray(); };
+  h('fanprof:list', () => fanProfiles.list());
+  h('fanprof:apply', async (id) => { const p = await fanProfiles.apply(id); fpChanged(); return p.name; });
+  h('fanprof:save', (name, id) => { const r = fanProfiles.save(name, id); fpChanged(); return r; });
+  h('fanprof:delete', (id) => { fanProfiles.remove(id); fpChanged(); });
+  h('fanprof:rename', (id, name) => { fanProfiles.rename(id, name); fpChanged(); });
   // Updates
   h('update:get', () => updater.publicState());
   h('update:check', () => updater.check(false).then(() => updater.publicState()));
@@ -210,6 +219,7 @@ app.whenReady().then(async () => {
   fans = new FanService(config, log, process.env.ALERGB_FAN_HELPER ? { helperCmd: JSON.parse(process.env.ALERGB_FAN_HELPER) } : {});
   // Wassertemperatur der Kraken als zusätzlicher Kurven-Sensor
   fans.extraSensors = () => { const st = kraken.k && kraken.k.status; return st ? [{ id: 'kraken:liquid', name: 'Wassertemperatur (Kraken)', hardware: kraken.k.model.name, hwType: 'Kraken', type: 'Temperature', value: st.temp }] : []; };
+  fanProfiles = new FanProfiles(config, fans, kraken, log);
   fans.on('changed', () => { clearTimeout(fans._t); fans._t = setTimeout(() => send('fans', fans.state()), 100); });
   if (fans.settings.autoStart && (process.platform === 'win32' || process.env.ALERGB_FAN_HELPER)) fans.start().catch((e) => log('warn', 'Lüfter: ' + e.message));
   log('info', 'AleRGB gestartet');

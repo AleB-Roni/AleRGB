@@ -196,10 +196,10 @@ Pages.kraken = {
     duty.addEventListener('change', () => act(() => api('kraken:speed', ch, { mode: 'fixed', duty: Number(duty.value) })));
     const fixedRow = h('div.param', { style: { display: cfg.mode === 'fixed' ? '' : 'none' } }, [h('label.pl', ['Feste Leistung', dv]), duty]);
     const opts = [...Object.entries(k.presets).map(([id, p]) => ({ id, label: p.label })), { id: 'fixed', label: 'Fest' }];
-    const sel = cfg.mode === 'fixed' ? 'fixed' : cfg.preset;
+    const sel = cfg.mode === 'fixed' ? 'fixed' : cfg.mode === 'curve' ? null : cfg.preset;
     const tabs = h('div.tabs', opts.map((o) => h('button' + (o.id === sel ? '.active' : ''), { onclick: () => act(() => api('kraken:speed', ch, o.id === 'fixed' ? { mode: 'fixed', duty: Number(duty.value) } : { mode: 'preset', preset: o.id }), `${label}: ${o.label}`).then(() => App.rerender()) }, o.label)));
-    chart.innerHTML = this.curveSvg(cfg.mode === 'fixed' ? [[20, cfg.duty], [58, cfg.duty], [59, 100]] : k.presets[cfg.preset][ch]);
-    return h('div.card.pad', { style: { marginTop: '16px' } }, [h('h2', label), tabs, chart, fixedRow, h('p.small.muted', { style: { margin: '8px 0 0' } }, 'Die Kurve richtet sich nach der Flüssigkeitstemperatur. Ab 59 °C läuft der Kanal aus Sicherheitsgründen immer mit 100 %.')]);
+    chart.innerHTML = this.curveSvg(cfg.mode === 'fixed' ? [[20, cfg.duty], [58, cfg.duty], [59, 100]] : cfg.mode === 'curve' && cfg.points ? cfg.points : k.presets[cfg.preset][ch]);
+    return h('div.card.pad', { style: { marginTop: '16px' } }, [h('h2', label), tabs, cfg.mode === 'curve' ? h('div.small.muted', { style: { marginTop: '8px' } }, 'Kurve aus dem aktiven Lüfterprofil – zum Ändern oben eine Vorlage wählen.') : null, chart, fixedRow, h('p.small.muted', { style: { margin: '8px 0 0' } }, 'Die Kurve richtet sich nach der Flüssigkeitstemperatur. Ab 59 °C läuft der Kanal aus Sicherheitsgründen immer mit 100 %.')]);
   },
   curveSvg(points) {
     const W = 360, H = 110, x = (t) => ((t - 20) / 40) * W, y = (d) => H - (d / 100) * H;

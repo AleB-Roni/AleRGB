@@ -12,6 +12,7 @@ Pages.fans = {
       h('div.spacer'),
       d.status === 'running' ? h('div.row', [h('span.pill.ok', 'Aktiv'), h('button.btn', { onclick: () => act(() => api('fans:stop'), 'Lüftersteuerung beendet – das BIOS übernimmt wieder'), html: icon('power') + 'Beenden' })]) : null,
     ]));
+    root.appendChild(await this.profilesCard());
     if (d.status !== 'running') { root.appendChild(this.setupCard(d)); return; }
     this.temps = h('div.kstats');
     root.appendChild(this.temps);
@@ -32,6 +33,27 @@ Pages.fans = {
     this.update(true);
   },
 
+  /** Profile: eingebaute + eigene, schalten Mainboard-Lüfter und Kraken gemeinsam um */
+  async profilesCard() {
+    const pr = await api('fanprof:list');
+    const tile = (p, custom) => h('div.fprof' + (pr.active === p.id ? '.active' : ''), { title: p.description || '', onclick: () => act(() => api('fanprof:apply', p.id), (n) => `Lüfterprofil „${n}“ aktiv`).then(() => App.rerender()) }, [
+      h('div.row', { style: { flexWrap: 'nowrap', gap: '8px' } }, [h('span.fprof-ic', { html: icon(p.icon || 'bookmark') }), h('b.grow', esc(p.name)), p.recommended ? h('span.pill.ok', 'Empfohlen') : null, pr.active === p.id ? h('span.pill.ok', 'Aktiv') : null]),
+      h('div.small.muted', { style: { marginTop: '6px', lineHeight: 1.45 } }, esc(p.description || '')),
+      custom ? h('div.row', { style: { marginTop: '8px', gap: '4px' }, onclick: (e) => e.stopPropagation() }, [
+        h('button.btn.sm', { title: 'Mit aktuellen Einstellungen überschreiben', onclick: () => act(() => api('fanprof:save', null, p.id), 'Profil aktualisiert').then(() => App.rerender()), html: icon('save') }),
+        h('button.btn.sm', { title: 'Umbenennen', onclick: async () => { const n = await modal({ title: 'Profil umbenennen', input: true, value: p.name }); if (n) { await api('fanprof:rename', p.id, n); App.rerender(); } }, html: icon('edit') }),
+        h('button.btn.sm.danger', { title: 'Löschen', onclick: async () => { if (await modal({ title: 'Profil löschen?', text: esc(p.name), okLabel: 'Löschen', danger: true })) { await api('fanprof:delete', p.id); App.rerender(); } }, html: icon('trash') }),
+      ]) : null,
+    ]);
+    return h('div.card.pad', { style: { marginBottom: '18px' } }, [
+      h('div.row', [h('h2.grow', { style: { margin: 0 } }, 'Lüfterprofile'),
+        h('button.btn.sm.primary', { onclick: async () => { const n = await modal({ title: 'Eigenes Lüfterprofil', text: 'Speichert die aktuellen Einstellungen aller Lüfter und der Kraken (Pumpe & Radiator).', input: true, placeholder: 'z.B. „Silent Nacht“, „Gaming“', okLabel: 'Speichern' }); if (n !== null) act(() => api('fanprof:save', n || undefined), 'Profil gespeichert').then(() => App.rerender()); }, html: icon('plus') + 'Aktuelles als Profil speichern' })]),
+      h('p.small.muted', { style: { margin: '6px 0 12px' } }, 'Ein Klick schaltet alle Mainboard-Lüfter sowie Pumpe & Radiator der Kraken um. Danach kannst du einzelne Lüfter unten noch anpassen. Notlauf bleibt immer aktiv (100 % bei kritischer Temperatur), die Pumpe läuft nie unter 20 %.'),
+      h('div.fprof-grid', pr.builtin.map((p) => tile(p, false))),
+      pr.custom.length ? h('h3', { style: { margin: '16px 0 8px' } }, 'Eigene Profile') : null,
+      pr.custom.length ? h('div.fprof-grid', pr.custom.map((p) => tile(p, true))) : null,
+    ]);
+  },
   setupCard(d) {
     const win = d.platform === 'win32';
     const step = (ok, title, text, action) => h('div.note' + (ok ? '.ok' : '.info'), [h('span', { html: icon(ok ? 'check' : 'info') }), h('div.grow', [h('b', title), h('div.small.muted', { html: text })]), action || null]);
@@ -65,10 +87,10 @@ Pages.fans = {
       if (card.editor) card.editor.mark(this.sensorTemp(d.settings.fans[c.id]));
     }
   },
-  sensorTemp(cfg) { const d = this.data; const id = (cfg && cfg.sensor) || d.defaultSensor; const s = d.sensors.find((x) => x.id === id); return s ? s.value : null; },
+  sensorTemp(cfg) { const d = this.data; cfg = cfg || d.settings.template; const id = (cfg && cfg.sensor) || d.defaultSensor; const s = d.sensors.find((x) => x.id === id); return s ? s.value : null; },
 
   card(c) {
-    const d = this.data; const cfg = d.settings.fans[c.id] || { mode: 'bios' };
+    const d = this.data; const cfg = { ...(d.settings.fans[c.id] || d.settings.template || { mode: 'bios' }) };
     const set = (patch) => api('fans:set', c.id, patch);
     const rpm = h('span.kval', { style: { fontSize: '20px', margin: 0 } }); const duty = h('span.small.muted'); const bar = h('div.fan-bar-fill');
     const body = h('div');

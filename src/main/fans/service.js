@@ -137,7 +137,7 @@ class FanService extends EventEmitter {
       duty = t === null ? 70 : interpolate(pts, t); // Sensor fehlt → sicherer Mittelwert
     }
     if (!Number.isFinite(duty)) return 100; // Im Zweifel kühlen, nie stoppen
-    const min = this.settings.allowZero ? 0 : MIN_DUTY;
+    const min = this.settings.allowZero || cfg.allowZero ? 0 : MIN_DUTY;
     return Math.max(min, Math.min(100, duty));
   }
   critical() {
@@ -154,7 +154,7 @@ class FanService extends EventEmitter {
     if (crit && !this.critWarned) { this.log('warn', `Lüfter: kritische Temperatur (${crit}) – alle gesteuerten Lüfter auf 100 %`); this.critWarned = true; }
     if (!crit) this.critWarned = false;
     for (const c of this.controls) {
-      const cfg = fans[c.id];
+      const cfg = fans[c.id] || this.settings.template; // ohne eigene Einstellung gilt die Profil-Vorlage
       let target = this.targetFor(c, cfg);
       if (target === null) {
         if (this.applied[c.id] !== undefined) { this.send({ cmd: 'default', id: c.id }); delete this.applied[c.id]; }
@@ -168,7 +168,9 @@ class FanService extends EventEmitter {
       if (prev === undefined || Math.abs(prev - target) >= 1) { this.send({ cmd: 'set', id: c.id, value: target }); this.applied[c.id] = target; }
     }
   }
-  setFan(id, cfg) { const fans = { ...this.settings.fans }; fans[id] = { ...(fans[id] || {}), ...cfg }; this.save({ fans }); this._regulate(); }
+  setFan(id, cfg) { const st = this.settings; const fans = { ...st.fans }; fans[id] = { ...(fans[id] || st.template || {}), ...cfg }; this.save({ fans }); this._regulate(); }
+  /** Profil anwenden: Vorlage für alle Lüfter, optional eigene Werte pro Lüfter */
+  applyProfile(mb) { this.save({ template: mb.template || null, fans: JSON.parse(JSON.stringify(mb.perFan || {})) }); this._regulate(); }
 
   state() {
     const k = this.keyTemps();
