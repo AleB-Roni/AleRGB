@@ -255,6 +255,7 @@ class OpenRGBDriver extends Driver {
       const exe = await findOpenRGB(this.config.exePath);
       if (!exe) throw new Error('OpenRGB ist nicht installiert.');
       // laufendes OpenRGB (ohne Adminrechte) beenden und mit Adminrechten neu starten
+      clearInterval(this._poll);
       if (this.client) { this.client.onClose = null; this.client.close(); this.client = null; }
       this.clearDevices();
       await run('taskkill', ['/IM', 'OpenRGB.exe', '/F'], 20000);
@@ -281,17 +282,42 @@ class OpenRGBDriver extends Driver {
     return { patch: { exePath: exe, autoLaunch: true }, message: 'OpenRGB installiert – wird jetzt im Hintergrund gestartet.' };
   }
   async _connect() {
-    this.setStatus('connecting', 'Verbinde …');
-    const c = new OpenRGBClient(this.log);
-    await c.connect(this.config.host || '127.0.0.1', Number(this.config.port) || 6742);
-    this.client = c;
-    let ver = 0;
-    try { const b = await c.request(0, PKT.PROTO, u32(CLIENT_PROTO), 1000); ver = Math.min(CLIENT_PROTO, b.readUInt32LE(0)); } catch { ver = 0; }
-    this.proto = ver;
-    const name = Buffer.from('AleRGB\0'); c.send(0, PKT.NAME, name);
-    c.onListUpdated = () => { clearTimeout(this._relist); this._relist = setTimeout(() => this._enumerate().catch((e) => this.log('warn', e.message)), 500); };
-    c.onClose = () => { this.clearDevices(); if (!this.stopped) { this.setStatus('error', 'Verbindung zu OpenRGB verloren – verbinde neu …'); setTimeout(() => this._loop(), 3000); } };
-    await this._enumerate();
+    if (this.client) return; // schon verbunden – keine zweite Verbindung öffnen
+    if (this._connecting) throw new Error('Verbindung läuft bereits');
+    this._connecting = true;
+    try {
+      this.setStatus('connecting', 'Verbinde …');
+      const c = new OpenRGBClient(this.log);
+      await c.connect(this.config.host || '127.0.0.1', Number(this.config.port) || 6742);
+      if (this.stopped) { c.close(); return; }
+      this.client = c;
+      let ver = 0;
+      try { const b = await c.request(0, PKT.PROTO, u32(CLIENT_PROTO), 5000); ver = Math.min(CLIENT_PROTO, b.readUInt32LE(0)); } catch { ver = 0; }
+      this.proto = ver;
+      const name = Buffer.from('AleRGB\0'); c.send(0, PKT.NAME, name);
+      c.onListUpdated = () => { clearTimeout(this._relist); this._relist = setTimeout(() => this._enumerate().catch((e) => this.log('warn', e.message)), 500); };
+      c.onClose = () => {
+        if (this.client === c) this.client = null;
+        clearInterval(this._poll); this.clearDevices();
+        if (!this.stopped) { this.setStatus('error', 'Verbindung zu OpenRGB verloren – verbinde neu …'); setTimeout(() => this._loop(), 3000); }
+      };
+      this.setStatus('connecting', 'Verbunden – lese Geräte von OpenRGB …');
+      await this._enumerate();
+      // Nachfragen: solange die Liste fehlt alle 5 s, danach alle 15 s prüfen, ob sich die Geräteanzahl geändert hat
+      // (OpenRGB beantwortet während der Geräteerkennung keine Listenanfragen und meldet Änderungen nicht immer)
+      clearInterval(this._poll);
+      let tick = 0;
+      this._poll = setInterval(async () => {
+        if (this.stopped || !this.client || this._enumerating) return;
+        tick++;
+        const incomplete = this.status !== 'ok' || !this.ctrls || !this.ctrls.length;
+        if (!incomplete && tick % 3) return;
+        try {
+          const n = (await this.client.request(0, PKT.COUNT, undefined, 4000)).readUInt32LE(0);
+          if (incomplete || n !== (this.ctrls || []).length) await this._enumerate();
+        } catch { if (incomplete) this.setStatus('connecting', 'Verbunden – OpenRGB erkennt noch Geräte (kann bis zu 60 s dauern) …'); }
+      }, 5000);
+    } finally { this._connecting = false; }
   }
   zoneKey(ctrl, zi) { return `${(ctrl.serial || ctrl.location || ctrl.name).replace(/\s+/g, '_')}:${zi}`; }
   async _enumerate() {
@@ -305,7 +331,10 @@ class OpenRGBDriver extends Driver {
     const c = this.client; if (!c) return;
     let n;
     try { n = (await c.request(0, PKT.COUNT, undefined, 8000)).readUInt32LE(0); }
-    catch (e) { this.log('warn', 'OpenRGB antwortet nicht (Geräteliste) – behalte bisherige Geräte'); return; }
+    catch (e) {
+      if (!this.ctrls || !this.ctrls.length) this.setStatus('connecting', 'Verbunden – OpenRGB erkennt noch Geräte (kann bis zu 60 s dauern) …');
+      this.log('warn', 'OpenRGB antwortet gerade nicht (Geräteliste) – frage gleich erneut'); return;
+    }
     const devices = new Map(); const empty = []; const ctrls = []; const seenBase = new Map();
     const shapes = this.config.zones || {};
     let failed = 0;
@@ -420,7 +449,7 @@ class OpenRGBDriver extends Driver {
       controllers: (this.ctrls || []).map((c) => ({ name: c.name, vendor: c.vendor, type: TYPES[c.type] || c.type, location: c.location, activeMode: (c.modes[c.activeMode] || {}).name, modes: c.modes.map((m) => m.name), zones: c.zones.map((z) => ({ name: z.name, leds: z.count, min: z.min, max: z.max, resizable: !!z.resizable })) })),
     };
   }
-  async stop() { this.stopped = true; clearTimeout(this._relist); if (this.client) { this.client.onClose = null; this.client.close(); } this.clearDevices(); this.setStatus('stopped'); }
+  async stop() { this.stopped = true; clearTimeout(this._relist); clearInterval(this._poll); if (this.client) { this.client.onClose = null; this.client.close(); this.client = null; } this.clearDevices(); this.setStatus('stopped'); }
   async diagnose() {
     const out = [];
     if (this.empty && this.empty.length) out.push({ level: 'warn', text: `Anschlüsse ohne LED-Anzahl: ${this.empty.join('; ')}. Auf der Geräte-Seite „Anschlüsse scannen“ klicken – der Assistent stellt die LED-Anzahl ein.` });
