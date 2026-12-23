@@ -45,6 +45,7 @@ class Core extends EventEmitter {
   }
   /** Treiber dürfen eigene Einstellungen speichern (z.B. Ergebnis des Anschluss-Scanners) */
   _wire(drv) {
+    drv.restart = () => this.restartDriver(drv.constructor.meta.id).catch(() => {});
     drv.on('changed', () => this._devicesChanged());
     drv.on('saveConfig', (patch, opts = {}) => {
       const id = drv.constructor.meta.id; const all = this.config.get('drivers');

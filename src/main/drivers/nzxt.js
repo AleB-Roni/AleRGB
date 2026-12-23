@@ -14,7 +14,16 @@ const { Driver, Device, linearLeds, ringLeds } = require('./base');
 let HID = null;
 try { HID = require('node-hid'); } catch { HID = null; }
 
+const { execFile } = require('child_process');
 const VID = 0x1e71;
+// Prozesse von NZXT CAM (App, Hintergrunddienst). CAM überschreibt die Farben laufend.
+const CAM_RE = /^(NZXT CAM|CAM|NZXT\.CAM.*|CAM_?Service|NZXTCAM.*|CAMService)\.exe$/i;
+function camProcesses() {
+  if (process.platform !== 'win32') return Promise.resolve([]);
+  return new Promise((res) => execFile('tasklist', ['/fo', 'csv', '/nh'], { windowsHide: true, maxBuffer: 8 << 20 }, (e, out) => {
+    res([...new Set(String(out || '').split(/\r?\n/).map((l) => (l.match(/^"([^"]+)"/) || [])[1]).filter((n) => n && CAM_RE.test(n)))]);
+  }));
+}
 // pid → [Name, RGB-Kanäle, Protokoll, Kanalnamen?]
 const MODELS = {
   0x2001: ['NZXT HUE 2', 4, 'legacy'],
@@ -104,6 +113,7 @@ class NzxtController {
     this.fw = fw ? `${fw[0x11]}.${fw[0x12]}.${fw[0x13]}` : null;
     await this.write([0x20, 0x03]);
     const m = await this.readUntil(0x21, 0x03, 2000);
+    this.raw = m ? m.slice(0, 15 + this.channels * 6).map((x) => x.toString(16).padStart(2, '0')).join(' ') : null;
     this.accessories = [];
     for (let ch = 0; ch < this.channels; ch++) {
       const items = [];
@@ -126,9 +136,11 @@ class NzxtController {
         if (this.protocol === 'plus') { await this.write([0x26, 0x14, bit, bit, ...grb]); continue; }
         await this.write([0x22, 0x10, bit, 0x00, ...grb.slice(0, 60)]);
         if (n > 20) await this.write([0x22, 0x11, bit, 0x00, ...grb.slice(60)]);
-        await this.write([0x22, 0xa0, bit, 0x00, 0x01, 0x00, 0x00, 0x28, 0x00, 0x00, 0x80, 0x00, 0x32, 0x00, 0x00, 0x01]);
+        // Übernahme-Befehl: OpenRGB nutzt 0x28, liquidctl beim 2023 RGB Controller 0x08 an Byte 7
+        await this.write([0x22, 0xa0, bit, 0x00, 0x01, 0x00, 0x00, this.applyByte, 0x00, 0x00, 0x80, 0x00, 0x32, 0x00, 0x00, 0x01]);
       }
-    } catch (e) { this.log('warn', `${this.name}: ${e.message}`); }
+      this.frames = (this.frames || 0) + 1;
+    } catch (e) { this.errors = (this.errors || 0) + 1; this.lastError = e.message; if (this.errors < 5) this.log('warn', `${this.name}: ${e.message}`); }
     finally { this.busy = false; }
   }
   async close() { try { await this.hid.close(); } catch {} }
@@ -140,10 +152,26 @@ class NzxtDriver extends Driver {
     description: 'NZXT RGB Controller (z.B. zur Kraken Elite), RGB & Fan Controller, Smart Device V2, HUE 2 und Kraken-Pumpenring – direkt per USB. Angeschlossene NZXT-Lüfter und -Strips werden automatisch erkannt.',
     help: 'Einfach einstecken – AleRGB erkennt die angeschlossenen NZXT-Lüfter (F120/F140 RGB, RGB Core, Aer RGB …) und HUE-2-Strips selbst. NZXT CAM dabei beenden, sonst überschreibt es die Farben. Lüfter von Fremdherstellern melden sich nicht und erscheinen als „unbekanntes Zubehör“ mit 8 LEDs.',
     defaultEnabled: true,
-    fields: [],
+    fields: [{ key: 'variant', label: 'Übertragungsart (nur ändern, wenn die Farben nicht übernommen werden)', type: 'select', options: [{ value: 'auto', label: 'Automatisch' }, { value: 'openrgb', label: 'Variante A (wie OpenRGB)' }, { value: 'liquidctl', label: 'Variante B (wie liquidctl)' }], default: 'auto' }],
+    actions: [{ id: 'killcam', label: 'NZXT CAM beenden' }],
   };
+  async action(name) {
+    if (name !== 'killcam') return super.action(name);
+    const procs = await camProcesses();
+    if (!procs.length) return { message: 'NZXT CAM läuft nicht.' };
+    const fails = [];
+    for (const p of procs) await new Promise((r) => execFile('taskkill', ['/IM', p, '/F', '/T'], { windowsHide: true }, (e) => { if (e) fails.push(p); r(); }));
+    setTimeout(() => this.restart && this.restart(), 1500);
+    if (fails.length) throw new Error(`Konnte ${fails.join(', ')} nicht beenden (Dienst braucht Adminrechte). Bitte im Task-Manager beenden oder in CAM unter Einstellungen „Mit Windows starten“ ausschalten.`);
+    return { message: 'NZXT CAM beendet – AleRGB übernimmt jetzt die Farben. Tipp: In CAM „Mit Windows starten“ ausschalten.' };
+  }
   async start() {
     if (!HID) return this.setStatus('error', 'USB-HID-Modul „node-hid“ fehlt.');
+    // Alle NZXT-HID-Geräte merken – für die Diagnose, auch unbekannte
+    this.seen = HID.devices().filter((d) => d.vendorId === VID).map((d) => ({ pid: '0x' + d.productId.toString(16).padStart(4, '0'), product: d.product || '', usagePage: d.usagePage !== undefined ? '0x' + d.usagePage.toString(16) : '?', interface: d.interface, bekannt: !!MODELS[d.productId] }));
+    this.cam = await camProcesses();
+    clearInterval(this.camTimer);
+    this.camTimer = setInterval(async () => { const c = await camProcesses(); if (c.join() !== (this.cam || []).join()) { this.cam = c; this._camStatus(); } }, 10000);
     const found = []; const seen = new Set();
     for (const d of HID.devices()) {
       if (d.vendorId !== VID || !MODELS[d.productId] || seen.has(d.path)) continue;
@@ -155,6 +183,8 @@ class NzxtDriver extends Driver {
     this.ctrls = [];
     for (const info of found) {
       const ctrl = new NzxtController(info, MODELS[info.productId], this.log);
+      const v = this.config.variant || 'auto';
+      ctrl.applyByte = v === 'liquidctl' || (v === 'auto' && (info.productId === 0x2012 || info.productId === 0x2021)) ? 0x08 : 0x28;
       try { await ctrl.open(); } catch (e) { this.log('warn', `${ctrl.name}: belegt (${e.message}) – läuft NZXT CAM?`); continue; }
       let r; try { r = await ctrl.detect(); } catch (e) { this.log('warn', `${ctrl.name}: ${e.message}`); await ctrl.close(); continue; }
       this.ctrls.push(ctrl);
@@ -176,9 +206,27 @@ class NzxtDriver extends Driver {
       });
     }
     this.timer = setInterval(() => this.ctrls.forEach((c) => c.flush()), 33);
-    const n = [...this.devices.values()].reduce((a, d) => a + d.ledCount, 0);
-    this.setStatus('ok', `${this.ctrls.map((c) => c.name).join(', ')} · ${this.devices.size} Kanal/Kanäle erkannt · ${n} LEDs`);
+    this._camStatus();
     this.emit('changed');
+  }
+  _camStatus() {
+    if (!this.ctrls || !this.ctrls.length) return;
+    const n = [...this.devices.values()].reduce((a, d) => a + d.ledCount, 0);
+    const base = `${this.ctrls.map((c) => c.name).join(', ')} · ${this.devices.size} Kanal/Kanäle erkannt · ${n} LEDs`;
+    if (this.cam && this.cam.length) this.setStatus('error', `NZXT CAM läuft (${this.cam.join(', ')}) und überschreibt die Farben – „NZXT CAM beenden“ klicken. ${base}`);
+    else this.setStatus('ok', base);
+  }
+  async diagnose() {
+    const out = [];
+    if (this.cam && this.cam.length) out.push({ level: 'error', text: `NZXT CAM läuft (${this.cam.join(', ')}) und überschreibt die NZXT-Farben. Unter Integrationen → NZXT RGB „NZXT CAM beenden“ klicken und in CAM „Mit Windows starten“ ausschalten.` });
+    const unknown = (this.seen || []).filter((d) => !d.bekannt && !/^0x30|^0x200[7]|^0x2014/.test(d.pid));
+    if (unknown.length) out.push({ level: 'warn', text: `NZXT-Gerät(e) gefunden, die AleRGB noch nicht kennt: ${unknown.map((d) => `${d.pid} ${d.product}`).join(', ')}. Bitte „Diagnose kopieren“ und an den Entwickler schicken.` });
+    for (const c of this.ctrls || []) out.push({ level: 'info', text: `${c.name} (PID 0x${c.info.productId.toString(16)}, Firmware ${c.fw || '?'}): Zubehör-Antwort ${c.raw ? 'erhalten' : 'FEHLT'} · ${c.frames || 0} Farb-Frames gesendet · ${c.errors || 0} Fehler${c.lastError ? ' (' + c.lastError + ')' : ''}` });
+    return out;
+  }
+  /** Rohdaten für „Diagnose kopieren“ */
+  report() {
+    return { cam: this.cam, hid: this.seen, controllers: (this.ctrls || []).map((c) => ({ name: c.name, pid: '0x' + c.info.productId.toString(16), usagePage: c.info.usagePage, fw: c.fw, protocol: c.protocol, raw: c.raw, accessories: c.accessories.map((a) => a.map((x) => x.name)), frames: c.frames || 0, errors: c.errors || 0, lastError: c.lastError || null, applyByte: '0x' + c.applyByte.toString(16) })) };
   }
   /** Für den Anschluss-Scanner: alle Kanäle inkl. leerer */
   ports() {
@@ -190,7 +238,7 @@ class NzxtDriver extends Driver {
     return out;
   }
   async stop() {
-    clearInterval(this.timer);
+    clearInterval(this.timer); clearInterval(this.camTimer);
     for (const c of this.ctrls || []) {
       for (let ch = 0; ch < c.channels; ch++) if (c.frame[ch]) c.frame[ch] = new Uint8Array(c.frame[ch].length);
       c.dirty = true; c.busy = false; await c.flush().catch(() => {}); await c.close();

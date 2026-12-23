@@ -51,7 +51,7 @@ const CONFLICTS = [
   { re: /^(Razer Synapse 3|Razer Synapse|RazerAppEngine|Razer Central|RzSDKService|RzChromaSDKService)\.exe$/i, name: 'Razer Synapse', tip: 'Nötig für den Razer-Chroma-Treiber. Razer-Geräte nicht zusätzlich in OpenRGB aktivieren.' },
   { re: /^lghub(_agent|_system_tray)?\.exe$/i, name: 'Logitech G HUB', tip: 'Nötig für den Logitech-Treiber. In G HUB „Spielen und Anwendungen die Steuerung der Beleuchtung erlauben“ aktivieren.' },
   { re: /^(SteelSeriesGG|SteelSeriesEngine|SteelSeriesGGClient)\.exe$/i, name: 'SteelSeries GG', tip: 'Nötig für den SteelSeries-Treiber.' },
-  { re: /^(NZXT CAM|CAM)\.exe$/i, name: 'NZXT CAM', tip: 'Steuert NZXT-Geräte exklusiv – für OpenRGB beenden.' },
+  { re: /^(NZXT CAM|CAM|NZXT\.CAM.*|CAM_?Service|NZXTCAM.*|CAMService)\.exe$/i, name: 'NZXT CAM', tip: 'Überschreibt laufend die Farben von NZXT-Lüftern und der Kraken. Unter Integrationen → NZXT RGB „NZXT CAM beenden“ klicken und in CAM „Mit Windows starten“ ausschalten.' },
   { re: /^(L-Connect 3|L-Connect|LConnect3)\.exe$/i, name: 'Lian Li L-Connect', tip: 'Für OpenRGB beenden.' },
   { re: /^(SignalRgb|SignalRGB)\.exe$/i, name: 'SignalRGB', tip: 'Zwei RGB-Programme gleichzeitig führen zu Flackern – SignalRGB beenden.' },
   { re: /^(Aura|AuraCreator)\.exe$/i, name: 'ASUS Aura Creator', tip: 'Beenden, wenn OpenRGB steuern soll.' },
@@ -123,7 +123,11 @@ async function runDiagnostics(core) {
   const orgb = core.drivers.get('openrgb');
   if (orgb && orgb.status === 'ok' && !core.allDevices().some((d) => d.driver === 'openrgb' && (d.type === 'ram' || d.type === 'motherboard')))
     items.push({ level: 'info', text: 'OpenRGB findet kein Mainboard/RAM: OpenRGB einmal „Als Administrator“ starten und in OpenRGB unter Einstellungen → „Rescan Devices“ ausführen.' });
-  return { platform: process.platform, hardware, software, items, usbCount: usb.length, unknownUsb: usb.filter((d) => !VENDORS[d.vid]).length };
+  const reports = {};
+  for (const [id, d] of core.drivers) if (typeof d.report === 'function') { try { reports[id] = d.report(); } catch {} }
+  if (core.kraken && core.kraken.k) reports.kraken = { model: core.kraken.k.model && core.kraken.k.model.name, fw: core.kraken.k.fw, probe: core.kraken.k.probe };
+  reports.drivers = [...core.drivers].map(([id, d]) => ({ id, enabled: d.config.enabled, status: d.status, message: d.message, devices: d.devices.size }));
+  return { platform: process.platform, version: require('electron').app.getVersion(), reports, hardware, software, items, usbCount: usb.length, unknownUsb: usb.filter((d) => !VENDORS[d.vid]).length };
 }
 
 module.exports = { runDiagnostics };

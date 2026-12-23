@@ -342,7 +342,7 @@ Pages.profiles = {
 // Integrationen
 // ======================================================================
 const DRIVER_STYLE = {
-  openrgb: ['ORGB', '#7c3aed'], razer: ['RZ', '#16a34a'], nollie: ['NL8', '#e11d48'], corsair: ['CR', '#eab308'], logitech: ['LG', '#0ea5e9'], steelseries: ['SS', '#f97316'],
+  openrgb: ['ORGB', '#7c3aed'], razer: ['RZ', '#16a34a'], nollie: ['NL8', '#e11d48'], nzxt: ['NZXT', '#a855f7'], corsair: ['CR', '#eab308'], logitech: ['LG', '#0ea5e9'], steelseries: ['SS', '#f97316'],
   wled: ['WL', '#06b6d4'], hue: ['HUE', '#8b5cf6'], nanoleaf: ['NL', '#22c55e'], govee: ['GV', '#ef4444'], yeelight: ['YL', '#f59e0b'], simulator: ['DEMO', '#64748b'],
 };
 const STATUS_LABEL = { idle: 'Kein Gerät', ok: 'Verbunden', error: 'Fehler', connecting: 'Verbinde …', setup: 'Einrichtung nötig', stopped: 'Gestoppt', disabled: 'Deaktiviert', unsupported: 'Nicht verfügbar' };
@@ -364,6 +364,7 @@ Pages.integrations = {
         if (f.type === 'bool') inp = toggle(!!vals[f.key], (v) => (vals[f.key] = v));
         else if (f.type === 'multi') inp = h('div.multi', f.options.map((o) => { const on = (vals[f.key] || []).includes(o); return h('span.chip.btnchip' + (on ? '.active' : ''), { onclick: (e) => { const arr = new Set(vals[f.key] || []); arr.has(o) ? arr.delete(o) : arr.add(o); vals[f.key] = [...arr]; e.target.classList.toggle('active'); } }, esc(TYPE_LABEL[o] || (o === 'chromalink' ? 'Chroma Link' : o === 'all' ? 'Alle (Fallback)' : o))); }));
         else if (f.type === 'channels') inp = channelEditor(vals, f);
+        else if (f.type === 'select') { const sel = h('select', { onchange: () => (vals[f.key] = sel.value) }, f.options.map((o) => h('option', { value: o.value, selected: (vals[f.key] ?? f.default) === o.value }, esc(o.label)))); inp = sel; }
         else if (f.type === 'file') { const i = h('input', { type: 'text', value: vals[f.key] || '', placeholder: 'C:\\…', oninput: () => (vals[f.key] = i.value) }); inp = h('div.row', { style: { flexWrap: 'nowrap' } }, [i, h('button.btn.sm', { onclick: async () => { const p = await api('dialog:file', [{ name: 'Programme/DLLs', extensions: ['exe', 'dll'] }]); if (p) { i.value = p; vals[f.key] = p; } } }, '…')]); }
         else { const i = h('input', { type: f.type === 'number' ? 'number' : 'text', value: vals[f.key] ?? '', oninput: () => (vals[f.key] = f.type === 'number' ? Number(i.value) : i.value) }); inp = i; }
         return h('div', [h('label', esc(f.label)), inp]);
@@ -420,6 +421,7 @@ Pages.diagnostics = {
     root.appendChild(h('div.page-head', [
       h('div', [h('h1', 'Kompatibilitäts-Check'), h('p', 'Findet angeschlossene RGB-Hardware, erkennt Konflikte mit anderer RGB-Software und sagt dir, welcher Treiber für welches Gerät am besten ist.')]),
       h('div.spacer'),
+      this.result ? h('button.btn', { onclick: () => { navigator.clipboard.writeText(JSON.stringify(this.result, null, 2)); toast('Diagnose kopiert – füge sie in den Chat ein', 'ok'); }, html: icon('copy') + 'Diagnose kopieren' }) : null,
       h('button.btn.primary', { disabled: this.running, onclick: () => this.run(), html: icon('activity') + (this.running ? 'Prüfe …' : this.result ? 'Erneut prüfen' : 'Check starten') }),
     ]));
     const r = this.result;
