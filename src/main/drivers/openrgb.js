@@ -164,6 +164,9 @@ class OpenRGBDevice extends Device {
       st.applied = mode; this._last = null;
       if (mode === 'direct') {
         // SetCustomMode stellt nur OpenRGB intern um – erst UpdateMode schaltet die Hardware wirklich auf Direct
+        // „Wach-Wechsel“: Viele Geräte übernehmen Softwaresteuerung erst bei einem echten Moduswechsel –
+        // beim ersten Mal nach dem Verbinden kurz über Static gehen (wie Herumschalten in OpenRGB)
+        if (!st.kicked && this.staticMode && this.directMode) { st.kicked = true; this._send(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto)); }
         this._send(PKT.CUSTOM_MODE);
         if (this.directMode) this._send(PKT.UPDATE_MODE, modePacket(this.directMode, this.drv.proto));
       }
@@ -383,7 +386,7 @@ class OpenRGBDriver extends Driver {
         if (this.stopped || !this.client || this._enumerating) return;
         tick++;
         // Alle 30 s Direktsteuerung erneut anfordern – falls OpenRGB (Profil/Plugin) oder andere Software den Modus zurückgesetzt hat
-        if (tick % 6 === 0) this.ctrlState = {}; // beim nächsten Bild Modus (Direct/Static) erneut setzen
+        if (tick % 6 === 0) for (const k in this.ctrlState) this.ctrlState[k] = { kicked: this.ctrlState[k].kicked }; // beim nächsten Bild Modus (Direct/Static) erneut setzen
         const incomplete = this.status !== 'ok' || !this.ctrls || !this.ctrls.length;
         if (!incomplete && tick % 3) return;
         try {
@@ -550,7 +553,8 @@ class OpenRGBDriver extends Driver {
       try {
         const before = await read(i);
         Object.assign(row, { name: before.name, location: before.location, leds: before.colors.length, modes: before.modes.map((m) => m.name), modeBefore: (before.modes[before.activeMode] || {}).name || '?' });
-        const dm = findMode(before, /^direct$/i);
+        const dm = findMode(before, /^direct$/i), sm = findMode(before, /^static$/i);
+        if (dm && sm) { c.send(i, PKT.UPDATE_MODE, modePacket(sm, this.proto)); await sleep(150); }
         c.send(i, PKT.CUSTOM_MODE);
         if (dm) c.send(i, PKT.UPDATE_MODE, modePacket(dm, this.proto));
         const k = before.colors.length;
@@ -565,7 +569,7 @@ class OpenRGBDriver extends Driver {
       out.push(row);
     }
     await sleep(holdMs);
-    this.ctrlState = {}; // danach Modus wieder normal setzen
+    for (const k in this.ctrlState || {}) this.ctrlState[k] = { kicked: true }; // danach Modus wieder normal setzen
     for (const d of this.devices.values()) d._last = null;
     return { protocol: this.proto, controllers: n, results: out };
   }
