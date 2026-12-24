@@ -15,7 +15,7 @@ const PKT = { COUNT: 0, DATA: 1, PROTO: 40, NAME: 50, LIST_UPDATED: 100, RESIZE_
 const CLIENT_PROTO = 3;
 // Grafikkarten, RAM, Mainboards hängen am langsamen I²C/SMBus → weniger Bilder pro Sekunde
 const SLOW = /^(gpu|ram|motherboard|mainboard)$/;
-const TYPES = ['motherboard', 'ram', 'gpu', 'cooler', 'ledstrip', 'keyboard', 'mouse', 'mousepad', 'headset', 'headset', 'gamepad', 'light', 'speaker', 'virtual', 'storage', 'case', 'microphone', 'accessory', 'keypad', 'other'];
+const TYPES = ['motherboard', 'ram', 'gpu', 'cooler', 'ledstrip', 'keyboard', 'mouse', 'mousepad', 'headset', 'headset', 'gamepad', 'light', 'speaker', 'virtual', 'storage', 'case', 'microphone', 'accessory', 'keypad', 'laptop', 'monitor'];
 
 class Reader {
   constructor(b) { this.b = b; this.o = 0; }
@@ -148,7 +148,13 @@ class OpenRGBDevice extends Device {
   _tx(id, payload) { this.client.send(this.target(), id, payload); }
   /** Nur EINE Kopie ansteuern (mehrere Schreiber vermischen bei manchen Geräten die Pakete): die neueste */
   target() { return this.extra && this.extra.length ? this.extra[this.extra.length - 1] : this.index; }
-  toJSON() { return { ...super.toJSON(), orgb: { hasDirect: this.hasDirect, hasStatic: !!this.staticMode, mode: this.mode() } }; }
+  /** LED-Namen („Key: A“ …) in der Reihenfolge unserer LEDs – für die Tastatur-Darstellung */
+  ledNames() {
+    if (this.type !== 'keyboard' || !this.ctrl) return undefined;
+    const start = []; let o = 0; for (const z of this.ctrl.zones) { start.push(o); o += z.count; }
+    return this.zones.flatMap((z) => this.ctrl.leds.slice(start[z.idx], start[z.idx] + z.count));
+  }
+  toJSON() { return { ...super.toJSON(), ledNames: this.ledNames(), orgb: { hasDirect: this.hasDirect, hasStatic: !!this.staticMode, mode: this.mode() } }; }
   /** 'direct' oder 'static' – Einstellung am Gerät > Voreinstellung des Treibers > automatisch */
   mode() {
     const want = (this.drv && this.drv.modeFor && this.drv.modeFor(this.id)) || 'auto';

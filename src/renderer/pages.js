@@ -63,7 +63,8 @@ Pages.devices = {
   card(d) {
     const s = d.settings, ti = typeInfo(d.type);
     const cv = h('canvas');
-    const badge = h('div.dev-icon', { html: icon(ti.icon) });
+    const brand = brandOf(d);
+    const badge = h('div.dev-icon', { title: d.vendor || '', html: brand ? brandSvg(brand) : icon(ti.icon) });
     const card = h('div.card.device' + (s.enabled ? '' : '.off'), [
       h('div.dev-head', [
         badge,
