@@ -145,7 +145,7 @@ class OpenRGBDevice extends Device {
     this.directMode = ctrl && findMode(ctrl, /^direct$/i); this.hasDirect = !!this.directMode; this.staticMode = ctrl && (findMode(ctrl, /^static$/i) || findMode(ctrl, /static|statisch|steady|fixed/i));
   }
   /** An den Controller senden – bei doppelt gemeldeten Controllern zusätzlich an die neuesten Kopien */
-  _send(id, payload) { this.client.send(this.target(), id, payload); }
+  _tx(id, payload) { this.client.send(this.target(), id, payload); }
   /** Nur EINE Kopie ansteuern (mehrere Schreiber vermischen bei manchen Geräten die Pakete): die neueste */
   target() { return this.extra && this.extra.length ? this.extra[this.extra.length - 1] : this.index; }
   toJSON() { return { ...super.toJSON(), orgb: { hasDirect: this.hasDirect, hasStatic: !!this.staticMode, mode: this.mode() } }; }
@@ -167,11 +167,11 @@ class OpenRGBDevice extends Device {
         // SetCustomMode stellt nur OpenRGB intern um – erst UpdateMode schaltet die Hardware wirklich auf Direct
         // „Wach-Wechsel“: Viele Geräte übernehmen Softwaresteuerung erst bei einem echten Moduswechsel –
         // beim ersten Mal nach dem Verbinden kurz über Static gehen (wie Herumschalten in OpenRGB)
-        if (!st.kicked && this.staticMode && this.directMode) { st.kicked = true; this._send(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto)); }
-        this._send(PKT.CUSTOM_MODE);
-        if (this.directMode) this._send(PKT.UPDATE_MODE, modePacket(this.directMode, this.drv.proto));
+        if (!st.kicked && this.staticMode && this.directMode) { st.kicked = true; this._tx(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto)); }
+        this._tx(PKT.CUSTOM_MODE);
+        if (this.directMode) this._tx(PKT.UPDATE_MODE, modePacket(this.directMode, this.drv.proto));
       }
-      else if (this.staticMode.colorMode !== 2) this._send(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto));
+      else if (this.staticMode.colorMode !== 2) this._tx(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto));
     }
     if (mode === 'static' && this.staticMode.colorMode === 2) {
       // Statischer Modus mit einer Farbe: Durchschnittsfarbe über den Modus-Befehl senden (max. 10×/s, alle 1,5 s auffrischen)
@@ -182,7 +182,7 @@ class OpenRGBDevice extends Device {
       if (now - (this._lastMode || 0) < 100 && now - this._lastFull < 1500) return;
       this._lastCol = col; this._lastFull = now; this._lastMode = now;
       const k = Math.max(1, this.staticMode.colorsMin || 1, this.staticMode.colors.length);
-      this._send(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto, new Array(k).fill(col)));
+      this._tx(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto, new Array(k).fill(col)));
       return;
     }
     // Gleiche Farben nicht dauernd neu senden (langsamer I²C-Bus bei Grafikkarten/RAM staut sonst),
@@ -200,7 +200,7 @@ class OpenRGBDevice extends Device {
       p.writeUInt32LE(p.length, 0); p.writeUInt16LE(total, 4);
       // Reihenfolge: OpenRGB zählt die LEDs zonenweise in Zonen-Reihenfolge – unsere Zonenliste ist gleich sortiert
       for (let i = 0; i < total; i++) { const k = i * 3; p[6 + i * 4] = c[k]; p[7 + i * 4] = c[k + 1]; p[8 + i * 4] = c[k + 2]; }
-      this._send(PKT.UPDATE_LEDS, p);
+      this._tx(PKT.UPDATE_LEDS, p);
       return;
     }
     let off = 0;
@@ -211,7 +211,7 @@ class OpenRGBDevice extends Device {
       const p = Buffer.alloc(4 + 4 + 2 + cnt * 4);
       p.writeUInt32LE(p.length, 0); p.writeUInt32LE(z.idx, 4); p.writeUInt16LE(cnt, 8);
       for (let i = 0; i < cnt; i++) { const k = (off + i) * 3; p[10 + i * 4] = c[k]; p[11 + i * 4] = c[k + 1]; p[12 + i * 4] = c[k + 2]; }
-      this._send(PKT.UPDATE_ZONE, p);
+      this._tx(PKT.UPDATE_ZONE, p);
       off += z.count;
     }
   }
