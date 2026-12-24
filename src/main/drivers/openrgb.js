@@ -143,7 +143,9 @@ class OpenRGBDevice extends Device {
     this.directMode = ctrl && findMode(ctrl, /^direct$/i); this.hasDirect = !!this.directMode; this.staticMode = ctrl && (findMode(ctrl, /^static$/i) || findMode(ctrl, /static|statisch|steady|fixed/i));
   }
   /** An den Controller senden – bei doppelt gemeldeten Controllern zusätzlich an die neuesten Kopien */
-  _send(id, payload) { for (const i of [this.index, ...(this.extra || [])]) this.client.send(i, id, payload); }
+  _send(id, payload) { this.client.send(this.target(), id, payload); }
+  /** Nur EINE Kopie ansteuern (mehrere Schreiber vermischen bei manchen Geräten die Pakete): die neueste */
+  target() { return this.extra && this.extra.length ? this.extra[this.extra.length - 1] : this.index; }
   toJSON() { return { ...super.toJSON(), orgb: { hasDirect: this.hasDirect, hasStatic: !!this.staticMode, mode: this.mode() } }; }
   /** 'direct' oder 'static' – Einstellung am Gerät > Voreinstellung des Treibers > automatisch */
   mode() {
@@ -155,7 +157,7 @@ class OpenRGBDevice extends Device {
     return 'static';
   }
   async write(c) {
-    const mode = this.mode(); const st = this.drv && this.drv.ctrlState ? (this.drv.ctrlState[this.index] = this.drv.ctrlState[this.index] || {}) : {};
+    const mode = this.mode(); const ti = this.target(); const st = this.drv && this.drv.ctrlState ? (this.drv.ctrlState[ti] = this.drv.ctrlState[ti] || {}) : {};
     const now = Date.now();
     if (st.applied !== mode) {
       st.applied = mode; this._last = null;
@@ -425,8 +427,8 @@ class OpenRGBDriver extends Driver {
       if (seenIdent.has(ident)) {
         dupes++;
         // OpenRGB hängt bei wiederholter Geräteerkennung neue Kopien an – die alten sind oft „tot“.
-        // Deshalb zusätzlich an die neuesten 3 Kopien senden, dann kommt die Farbe sicher an.
-        for (const d of identDevs.get(ident) || []) { d.extra = [...(d.extra || []), i].slice(-3); }
+        // Deshalb an die neueste Kopie senden.
+        for (const d of identDevs.get(ident) || []) { d.extra = [i]; }
         continue;
       }
       seenIdent.add(ident);

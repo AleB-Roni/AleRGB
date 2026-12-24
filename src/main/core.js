@@ -101,7 +101,15 @@ class Core extends EventEmitter {
   }
 
   // ---------------- Geräte ----------------
-  allDevices() { const out = []; for (const d of this.drivers.values()) for (const dev of d.devices.values()) out.push(dev); return out; }
+  allDevices() {
+    const out = [];
+    for (const d of this.drivers.values()) for (const dev of d.devices.values()) {
+      // Laufend prüfen: Hat ein eigener Treiber (Logitech, Nollie, NZXT …) das Gerät inzwischen gefunden, die OpenRGB-Variante weglassen
+      if (dev.driver === 'openrgb' && dev.ctrl && d.ownedBy && d.ownedBy(dev.ctrl)) continue;
+      out.push(dev);
+    }
+    return out;
+  }
   deviceSettings(dev) {
     const all = this.config.get('devices');
     if (!all[dev.id]) {
