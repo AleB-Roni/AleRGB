@@ -291,3 +291,20 @@ kbd { font: 11px Consolas, monospace; padding: 2px 6px; border-radius: 5px; bord
 .fprof.active { border-color: transparent; box-shadow: 0 0 0 2px var(--accent); }
 .fprof-ic { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: rgba(139,92,246,.15); color: var(--accent); flex: none; }
 .fprof-ic svg { width: 16px; height: 16px; }
+
+/* Kraken-Systemanzeige-Editor */
+.kw-modal { width: 1180px; max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
+.kw-body { display: flex; gap: 22px; min-height: 0; flex: 1; }
+.kw-stage { flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 14px 18px; background: radial-gradient(circle at 50% 45%, #1b1e33, #0b0c16); border-radius: 14px; }
+.kw-stage canvas:focus { outline: none; }
+.kw-side { flex: 1; min-width: 0; overflow-y: auto; padding-right: 6px; max-height: calc(100vh - 200px); }
+.kw-add { display: flex; flex-wrap: wrap; gap: 6px; }
+.kw-sec { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px; }
+.kw-list { display: flex; flex-direction: column; gap: 3px; max-height: 190px; overflow-y: auto; }
+.kw-item { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: rgba(255,255,255,.03); cursor: pointer; font-size: 13px; }
+.kw-item:hover { background: rgba(255,255,255,.07); }
+.kw-item.active { background: rgba(139,92,246,.22); outline: 1px solid rgba(139,92,246,.6); }
+.kw-eye, .kw-mini { opacity: .6; font-size: 11px; padding: 0 3px; } .kw-eye:hover, .kw-mini:hover { opacity: 1; }
+.kw-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px 12px; }
+.kw-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.kw-field input[type=number], .kw-field input[type=text], .kw-field select { width: 100%; }

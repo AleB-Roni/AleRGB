@@ -283,8 +283,9 @@ class Core extends EventEmitter {
       let buf = this.frameBuffers.get(dev.id);
       if (!buf || buf.length !== dev.ledCount * 3) { buf = new Uint8Array(dev.ledCount * 3); this.frameBuffers.set(dev.id, buf); }
       const ident = this.identify.get(dev.id);
-      if (!s.enabled) { if (!dev._wasOff) { buf.fill(0); dev.push(buf); dev._wasOff = true; } continue; }
-      dev._wasOff = false;
+      // Ausgeschaltet: Schwarz senden und alle 2 s wiederholen (manche Geräte verschlucken einzelne Pakete)
+      if (!s.enabled) { if (!dev._offAt || now - dev._offAt > 2000) { buf.fill(0); dev.push(buf); dev._offAt = now; } continue; }
+      dev._offAt = 0;
       let fn = g;
       if (s.override) {
         fn = this._fnFor('dev:' + dev.id, () => s.override.type === 'static' ? FX.compile({ type: 'native', id: 'static', params: { color: s.override.color } }) : FX.compile({ type: 'native', id: s.override.id, params: s.override.params }));

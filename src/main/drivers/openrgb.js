@@ -13,6 +13,8 @@ const { Driver, Device, linearLeds, ringLeds, sleep } = require('./base');
 
 const PKT = { COUNT: 0, DATA: 1, PROTO: 40, NAME: 50, LIST_UPDATED: 100, RESIZE_ZONE: 1000, CUSTOM_MODE: 1100, UPDATE_LEDS: 1050, UPDATE_ZONE: 1051 };
 const CLIENT_PROTO = 3;
+// Grafikkarten, RAM, Mainboards hängen am langsamen I²C/SMBus → weniger Bilder pro Sekunde
+const SLOW = /^(gpu|ram|motherboard|mainboard)$/;
 const TYPES = ['motherboard', 'ram', 'gpu', 'cooler', 'ledstrip', 'keyboard', 'mouse', 'mousepad', 'headset', 'headset', 'gamepad', 'light', 'speaker', 'virtual', 'storage', 'case', 'microphone', 'accessory', 'keypad', 'other'];
 
 class Reader {
@@ -121,6 +123,11 @@ class OpenRGBClient {
 class OpenRGBDevice extends Device {
   constructor(o, client, index, zones) { super(o); this.client = client; this.index = index; this.zones = zones; }
   async write(c) {
+    // Gleiche Farben nicht dauernd neu senden (langsamer I²C-Bus bei Grafikkarten/RAM staut sonst),
+    // aber alle 1,5 s auffrischen, falls das Gerät ein Paket verschluckt hat
+    const now = Date.now();
+    if (this._last && this._last.length === c.length && now - this._lastFull < 1500) { let same = true; for (let i = 0; i < c.length; i++) if (this._last[i] !== c[i]) { same = false; break; } if (same) return; }
+    this._last = Uint8Array.from(c); this._lastFull = now;
     let off = 0;
     for (const z of this.zones) {
       // Nie mehr Farben senden, als die Zone gerade groß ist (Größe kann sich durch den Scanner ändern)
@@ -316,6 +323,8 @@ class OpenRGBDriver extends Driver {
       this._poll = setInterval(async () => {
         if (this.stopped || !this.client || this._enumerating) return;
         tick++;
+        // Alle 30 s Direktsteuerung erneut anfordern – falls OpenRGB (Profil/Plugin) oder andere Software den Modus zurückgesetzt hat
+        if (tick % 6 === 0) for (const ctrl of this.ctrls || []) if (ctrl.zones.some((z) => z.count > 0)) this.client.send(ctrl.index, PKT.CUSTOM_MODE);
         const incomplete = this.status !== 'ok' || !this.ctrls || !this.ctrls.length;
         if (!incomplete && tick % 3) return;
         try {
@@ -380,7 +389,7 @@ class OpenRGBDriver extends Driver {
         devices.set(id, new OpenRGBDevice({
           id, name: ctrl.name, vendor: ctrl.vendor || 'OpenRGB', type: TYPES[ctrl.type] || 'other', driver: 'openrgb', leds: ledLayout(sub),
           aspect: hasMatrix ? hasMatrix.matrix.w / Math.max(1, hasMatrix.matrix.h) / 1.2 : null,
-          maxFps: 60, info: { location: ctrl.location, zones: fixed.map((z) => `${z.name} (${z.count})`) },
+          maxFps: SLOW.test(TYPES[ctrl.type] || '') || /i2c|smbus/i.test(ctrl.location || '') ? 20 : 60, info: { location: ctrl.location, zones: fixed.map((z) => `${z.name} (${z.count})`) },
         }, c, i, fixed));
         devices.get(id).legacyIds = [`openrgb:${base.replace(/#\d+$/, '')}:${i}`];
       }

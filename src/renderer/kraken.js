@@ -43,6 +43,7 @@ const KrakenMedia = {
   },
   async gif(media, res, o, progress) {
     const { GIFEncoder, quantize, applyPalette } = window.gifenc;
+    if (cfg.mode === 'custom' && cfg.layout) await KrakenWidget.ready(cfg.layout);
     const cv = new OffscreenCanvas(res, res); const ctx = cv.getContext('2d', { willReadFrequently: true });
     const enc = GIFEncoder();
     for (let i = 0; i < media.frames.length; i++) {
@@ -133,14 +134,19 @@ Pages.kraken = {
   },
   liveCard(k) {
     const cfg = { ...(k.live || {}) }; const on = k.settings.display === 'live';
-    const prev = h('canvas', { width: 160, height: 160, style: { width: '160px', height: '160px', borderRadius: '50%', flex: 'none' } });
+    const prev = h('canvas', { width: 320, height: 320, title: 'Klicken zum Gestalten', onclick: () => openEditor(), style: { width: '160px', height: '160px', borderRadius: '50%', flex: 'none', cursor: 'pointer' } });
+    const designs = (k.settings && k.settings.designs) || {};
+    const openEditor = () => KrakenWidget.open(cfg, async (c) => { await act(() => api('kraken:liveStart', c), 'Design übernommen – das Display zeigt es in 2 s'); App.rerender(); }, { ...designs });
     const hint = h('div.small.muted');
-    const paint = async () => {
-      if (!prev.isConnected) return;
+    const paint = async () => { if (!prev.isConnected) return; await paint1(); setTimeout(paint, 2000); };
+    const paint1 = async () => {
       const st = await api('sys:stats').catch(() => null); if (!st) return;
-      KrakenLive.draw(prev.getContext('2d'), 160, st, cfg);
+      if (cfg.mode === 'custom' && cfg.layout) await KrakenWidget.ready(cfg.layout);
+      const pc = prev.getContext('2d'); pc.setTransform(1, 0, 0, 1, 0, 0);
+      KrakenLive.draw(pc, prev.width, st, cfg);
       hint.innerHTML = ''; hint.style.marginTop = '8px';
-      if (st.cpu === null && (cfg.values || []).includes('cpu')) {
+      const usesCpu = cfg.mode === 'custom' && cfg.layout ? /cpu/.test(JSON.stringify(cfg.layout.elements || [])) : (cfg.values || []).includes('cpu');
+      if (st.cpu === null && usesCpu) {
         const msg = st.cpuSource === 'no-pawnio' ? '⚠ CPU-Temperatur fehlt: Der Treiber <b>PawnIO</b> ist nicht installiert – ohne ihn kann Windows die CPU-Sensoren nicht auslesen. Installieren (pawnio.eu) und die Lüftersteuerung neu starten.'
           : st.cpuSource === 'no-sensor' ? '⚠ CPU-Temperatur fehlt: Der Lüfter-Dienst läuft, findet aber keinen CPU-Sensor. Meist fehlt der Treiber <b>PawnIO</b> (pawnio.eu) – danach die Lüftersteuerung neu starten.'
           : '⚠ CPU-Temperatur fehlt: Windows gibt sie nur mit Adminrechten heraus. Dafür muss der <b>Lüfter-Dienst</b> laufen.';
@@ -148,7 +154,6 @@ Pages.kraken = {
         if (st.cpuSource === 'needs-fanservice') hint.append(h('button.btn.sm', { style: { marginTop: '6px' }, onclick: (e) => { e.target.disabled = true; act(() => api('fans:start'), 'Windows fragt jetzt nach Adminrechten …').catch(() => (e.target.disabled = false)); } }, 'Lüfter-Dienst starten'));
         if (st.cpuSource !== 'needs-fanservice') hint.append(h('button.btn.sm', { style: { marginTop: '6px' }, onclick: () => api('app:open', 'https://pawnio.eu/') }, 'pawnio.eu öffnen'));
       }
-      setTimeout(paint, 2000);
     };
     setTimeout(paint, 50);
     const opts = [['cpu', 'CPU'], ['gpu', 'GPU'], ['liquid', 'Wasser'], ['pump', 'Pumpe']];
@@ -156,15 +161,30 @@ Pages.kraken = {
       const v = new Set(cfg.values || []); v.has(id) ? v.delete(id) : v.add(id);
       cfg.values = opts.map((o) => o[0]).filter((x) => v.has(x)); e.currentTarget.classList.toggle('active'); if (on) api('kraken:liveStart', cfg);
     } }, l)));
-    const style = h('select', { style: { width: 'auto' }, onchange: () => { cfg.style = style.value; if (on) api('kraken:liveStart', cfg); } }, [['rings', 'Ringe'], ['big', 'Nur ein Wert, groß'], ['accent', 'Ringe in Akzentfarbe']].map(([v, l]) => h('option', { value: v, selected: (cfg.style || 'rings') === v }, l)));
+    const cur = cfg.mode === 'custom' ? (cfg.design || 'custom') : 'c:' + (cfg.style || 'rings');
+    const style = h('select', { style: { width: 'auto' }, onchange: async () => {
+      const v = style.value;
+      if (v.startsWith('c:')) { cfg.mode = 'classic'; cfg.style = v.slice(2); cfg.design = null; }
+      else if (v === 'custom') return;
+      else { cfg.mode = 'custom'; cfg.design = v; cfg.layout = v.startsWith('d:') ? JSON.parse(JSON.stringify(designs[v.slice(2)])) : KrakenWidget.template(v); }
+      if (on) await api('kraken:liveStart', cfg);
+      paintNow();
+    } }, [
+      h('optgroup', { label: 'Klassisch' }, [['rings', 'Ringe'], ['big', 'Nur ein Wert, groß'], ['accent', 'Ringe in Akzentfarbe']].map(([v, l]) => h('option', { value: 'c:' + v, selected: cur === 'c:' + v }, l))),
+      h('optgroup', { label: 'Vorlagen (füllen das ganze Display)' }, Object.entries(KrakenWidget.TEMPLATES).map(([id, t]) => h('option', { value: id, selected: cur === id }, t.name))),
+      ...(Object.keys(designs).length ? [h('optgroup', { label: 'Eigene Designs' }, Object.keys(designs).map((n) => h('option', { value: 'd:' + n, selected: cur === 'd:' + n }, n)))] : []),
+      ...(cur === 'custom' ? [h('option', { value: 'custom', selected: true }, 'Eigenes Design (bearbeitet)')] : []),
+    ]);
+    const paintNow = () => { clearTimeout(this._pt); this._pt = setTimeout(paint1, 10); };
     const clock = toggle(!!cfg.clock, (v) => { cfg.clock = v; if (on) api('kraken:liveStart', cfg); });
     return h('div.card.pad', { style: { background: 'rgba(0,0,0,.18)' } }, [
       h('div.row', { style: { flexWrap: 'nowrap', gap: '16px', alignItems: 'flex-start' } }, [prev, h('div.grow', [
         h('div.row', [h('b.grow', 'Systemanzeige'), on ? h('span.pill.ok', 'Läuft') : null]),
-        h('div.small.muted', { style: { margin: '4px 0 10px' } }, 'Zeigt Temperaturen live auf dem Display (alle 2 s). Der erste Wert wird groß angezeigt.'),
-        chips,
+        h('div.small.muted', { style: { margin: '4px 0 10px' } }, 'Zeigt Temperaturen live auf dem Display (alle 2 s). Wähle ein Design oder gestalte dein eigenes: Elemente frei verschieben, Größe, Schriftarten, Formen, Bilder.'),
+        h('div.row', { style: { marginBottom: '10px' } }, [h('span.small.muted', 'Design:'), style, h('button.btn.sm.primary', { onclick: () => openEditor(), html: icon('edit') + 'Gestalten …' })]),
+        cfg.mode === 'custom' ? null : h('div', [h('div.small.muted', { style: { marginBottom: '6px' } }, 'Werte (klassisches Design, der erste wird groß angezeigt):'), chips]),
         h('div.row', { style: { marginTop: '10px' } }, [h('span.small.muted', 'Übertragung:'), (() => { const t = h('select', { style: { width: 'auto' }, onchange: () => { cfg.transfer = t.value; if (on) api('kraken:liveStart', cfg); } }, [['auto', 'Automatisch (empfohlen)'], ['gif', 'GIF (schnell)'], ['static', 'Standbild (flackerfrei)']].map(([v, l]) => h('option', { value: v, selected: (cfg.transfer || 'auto') === v }, l))); return t; })()]),
-        h('div.row', { style: { marginTop: '10px' } }, [h('span.small.muted', 'Stil:'), style, h('span.small.muted', 'Uhrzeit'), clock, colorSwatch(cfg.accent || '#8b5cf6', (c, f) => { cfg.accent = c; if (f && on) api('kraken:liveStart', cfg); }, null)]),
+        cfg.mode === 'custom' ? null : h('div.row', { style: { marginTop: '10px' } }, [h('span.small.muted', 'Uhrzeit'), clock, h('span.small.muted', 'Akzent'), colorSwatch(cfg.accent || '#8b5cf6', (c, f) => { cfg.accent = c; if (f && on) api('kraken:liveStart', cfg); paintNow(); }, null)]),
         hint,
         h('div.row', { style: { marginTop: '10px' } }, [on
           ? h('button.btn.sm', { onclick: () => act(() => api('kraken:liveStop'), 'Systemanzeige beendet').then(() => App.rerender()), html: icon('x') + 'Systemanzeige beenden' })
@@ -357,6 +377,7 @@ const KrakenLive = {
   },
   fmt(key, v) { const m = this.META[key]; if (v === null || v === undefined) return '–'; return m.rpm ? String(v) : (m.dec ? v.toFixed(m.dec) : String(Math.round(v))) + m.unit; },
   draw(ctx, R, stats, cfg, rotation = 0) {
+    if (cfg.mode === 'custom' && cfg.layout) return KrakenWidget.draw(ctx, R, stats, cfg.layout, rotation);
     const vals = (cfg.values || []).filter((k) => this.META[k]);
     ctx.save();
     ctx.translate(R / 2, R / 2); ctx.rotate((rotation * Math.PI) / 2); ctx.translate(-R / 2, -R / 2);
@@ -400,6 +421,7 @@ const KrakenLive = {
   /** Ein Bild rendern und an die Kraken schicken (vom Hauptprozess alle 2 s angefordert) */
   async frame({ stats, cfg, res, orientation, gif, family }) {
     if (!res) return;
+    if (cfg.mode === 'custom' && cfg.layout) await KrakenWidget.ready(cfg.layout);
     const cv = new OffscreenCanvas(res, res); const ctx = cv.getContext('2d', { willReadFrequently: true });
     this.draw(ctx, res, stats, cfg, orientation);
     const px = ctx.getImageData(0, 0, res, res).data;

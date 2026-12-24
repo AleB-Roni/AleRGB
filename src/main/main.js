@@ -170,6 +170,19 @@ function setupIpc() {
   h('kraken:liveStart', (cfg) => kraken.startLive(cfg));
   h('kraken:liveStop', () => kraken.stopLive());
   h('kraken:liveFrame', (payload) => kraken.liveFrame(payload));
+  // Systemanzeige-Editor: eigene Schriftarten (userData/fonts) und gespeicherte Designs
+  const fontDir = () => { const d = path.join(app.getPath('userData'), 'fonts'); fs.mkdirSync(d, { recursive: true }); return d; };
+  h('kraken:fonts', () => fs.readdirSync(fontDir()).filter((f) => /\.(ttf|otf|woff2?)$/i.test(f)).map((f) => ({ name: f.replace(/\.[^.]+$/, ''), data: fs.readFileSync(path.join(fontDir(), f)).toString('base64') })));
+  h('kraken:fontAdd', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Schriftart laden', properties: ['openFile', 'multiSelections'], filters: [{ name: 'Schriftarten', extensions: ['ttf', 'otf', 'woff', 'woff2'] }] });
+    if (r.canceled) return [];
+    const added = [];
+    for (const f of r.filePaths) { if (fs.statSync(f).size > 8 * 1024 * 1024) continue; const name = path.basename(f).replace(/[^\w .()-]/g, '_'); fs.copyFileSync(f, path.join(fontDir(), name)); added.push(name.replace(/\.[^.]+$/, '')); }
+    return added;
+  });
+  h('kraken:fontRemove', (name) => { for (const f of fs.readdirSync(fontDir())) if (f.replace(/\.[^.]+$/, '') === name) fs.unlinkSync(path.join(fontDir(), f)); return true; });
+  h('kraken:designSave', (name, layout) => { const d = { ...(kraken.settings.designs || {}) }; d[String(name).slice(0, 60)] = layout; kraken.save({ designs: d }); kraken.emit('changed'); return Object.keys(d); });
+  h('kraken:designDelete', (name) => { const d = { ...(kraken.settings.designs || {}) }; delete d[name]; kraken.save({ designs: d }); kraken.emit('changed'); return Object.keys(d); });
   h('sys:stats', () => sysstats.get());
   // Debug-Protokoll
   h('debug:get', () => debuglog.info());
