@@ -101,8 +101,20 @@ class NzxtController {
     this.size = this.protocol === 'plus' ? 512 : 64;
   }
   async open() { this.hid = await HID.HIDAsync.open(this.info.path); this.hid.on('error', () => (this.closed = true)); }
-  async write(data) { const b = Buffer.alloc(this.size); Buffer.from(data).copy(b); await this.hid.write(b); }
-  async read(ms) { const d = await this.hid.read(ms); return d && d.length ? [...d] : null; }
+  async write(data) {
+    // Manche Geräte (z.B. Kraken Elite/2023, je nach Windows-Treiber) erwarten eine vorangestellte Report-ID 0.
+    // Lehnt Windows das Paket ab („Falscher Parameter“), automatisch auf das andere Format umstellen.
+    const pack = () => { const b = Buffer.alloc(this.size + (this.prefix0 ? 1 : 0)); Buffer.from(data).copy(b, this.prefix0 ? 1 : 0); return b; };
+    try { await this.hid.write(pack()); }
+    catch (e) {
+      if (this.formatFixed || !/0x00000057|parameter/i.test(e.message)) throw e;
+      this.prefix0 = !this.prefix0; this.formatFixed = true;
+      await this.hid.write(pack());
+      this.log('info', `${this.name}: Paketformat umgestellt (${this.prefix0 ? 'mit' : 'ohne'} Report-ID 0)`);
+    }
+    this.formatFixed = true;
+  }
+  async read(ms) { const d = await this.hid.read(ms); if (!d || !d.length) return null; const a = [...d]; return this.prefix0 && a[0] === 0 && a.length > this.size ? a.slice(1) : a; }
   async clear() { for (let i = 0; i < 128; i++) if (!(await this.read(2))) return; }
   async readUntil(a, b, ms = 1500) {
     const end = Date.now() + ms;
