@@ -1,10 +1,14 @@
-## AleRGB 1.9.4 – OpenRGB hängt nicht mehr bei „Verbinde …“
+## AleRGB 1.9.5 – keine doppelten Geräte mehr
 
 ### Behoben
-- **Hängen bei „Verbinde …“.** Solange OpenRGB Geräte erkennt (Fortschrittsbalken „OpenRGB erkennt Geräte …“), beantwortet es keine Anfragen zur Geräteliste. AleRGB hat danach nicht erneut gefragt.
-  - Jetzt fragt AleRGB **alle 5 Sekunden erneut**, bis die Liste da ist. Danach prüft es alle 15 Sekunden, ob Geräte hinzugekommen sind, auch wenn OpenRGB keine Änderung meldet.
-  - Klarer Status: „Verbunden – OpenRGB erkennt noch Geräte …“
-- **Doppelte Verbindungen:** AleRGB öffnet nur noch **eine** Verbindung zu OpenRGB. Vorher konnten zwei gleichzeitig offen sein, und Geräte wurden doppelt angesteuert.
+- **Geräte wurden doppelt angezeigt** (Tastatur, RAM, Grafikkarte, Mikrofon …). Eine zweite OpenRGB-Instanz hat sich als Client mit der ersten verbunden und deren Geräte noch einmal gemeldet.
+  - AleRGB startet OpenRGB jetzt mit `--noautoconnect`. Damit verbindet es sich nicht mehr mit anderen Instanzen.
+  - Meldet OpenRGB ein Gerät doppelt, zeigt AleRGB es nur **einmal** an.
+  - Bleibt beim Aufräumen eine OpenRGB-Instanz mit Adminrechten übrig, beendet AleRGB sie mit Adminrechten. Windows fragt dafür einmal nach.
+- **Nollie doppelt:** Steuert AleRGB ein Gerät schon mit dem eigenen Treiber (Nollie, NZXT, Corsair, Razer, Logitech, SteelSeries), wird die OpenRGB-Variante ausgeblendet. So steuern nicht zwei Programme gleichzeitig dasselbe Gerät.
+
+### Tipp
+Wenn noch Geräte doppelt erscheinen: Alle OpenRGB-Fenster schließen und in AleRGB unter *Integrationen → OpenRGB* auf „Neu verbinden“ klicken.
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.4.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.5.exe` von dieser Seite herunterladen.

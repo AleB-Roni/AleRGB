@@ -46,6 +46,15 @@ class Core extends EventEmitter {
   /** Treiber dürfen eigene Einstellungen speichern (z.B. Ergebnis des Anschluss-Scanners) */
   _wire(drv) {
     drv.restart = () => this.restartDriver(drv.constructor.meta.id).catch(() => {});
+    if (drv.constructor.meta.id === 'openrgb') {
+      // Nollie, NZXT, Corsair (iCUE), Razer … nicht doppelt: hat der eigene Treiber Geräte, blendet OpenRGB sie aus
+      const OWN = [['nollie', /nollie|prism\s*8/i], ['nzxt', /nzxt|kraken|hue\s*2|smart device/i], ['corsair', /corsair/i], ['razer', /razer/i], ['logitech', /logitech/i], ['steelseries', /steelseries/i]];
+      drv.ownedBy = (ctrl) => {
+        const txt = `${ctrl.name} ${ctrl.vendor || ''}`;
+        for (const [id, re] of OWN) { const d = this.drivers.get(id); if (d && d.config.enabled && d.devices.size && re.test(txt)) return d.constructor.meta.name; }
+        return null;
+      };
+    }
     drv.on('changed', () => {
       const st = `${drv.status}|${drv.message}|${drv.devices.size}`;
       if (st !== drv._lastLogged) { drv._lastLogged = st; this.log('debug', `[${drv.constructor.meta.name}] Status: ${drv.status} · ${drv.devices.size} Gerät(e) · ${drv.message || ''}`); }

@@ -211,6 +211,12 @@ class OpenRGBDriver extends Driver {
                 this.log('warn', `${running} OpenRGB-Instanzen gefunden – räume auf und starte eine neu`);
                 this.setStatus('connecting', `${running} OpenRGB-Instanzen liefen gleichzeitig – starte sauber neu …`);
                 await run('taskkill', ['/IM', 'OpenRGB.exe', '/F'], 20000); await sleep(1500);
+                if (await openrgbProcesses() > 0) {
+                  // Eine Instanz läuft mit Adminrechten → nur mit Adminrechten beendbar (Windows fragt einmal nach)
+                  this.log('warn', 'OpenRGB-Instanz mit Adminrechten läuft noch – beende sie mit Adminrechten');
+                  await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', "Start-Process -FilePath taskkill.exe -ArgumentList '/IM','OpenRGB.exe','/F' -Verb RunAs -WindowStyle Hidden -Wait"], 60000);
+                  await sleep(1500);
+                }
                 if (!this.stopped) launchOnce(this, exe);
                 else LAUNCH.at = 0; // Aufräumen wurde unterbrochen → nächster Treiber darf sofort starten
               } else if (running >= 1) {
@@ -244,9 +250,9 @@ class OpenRGBDriver extends Driver {
   launch(exe, admin) {
     try {
       if (admin) {
-        const ps = `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--server','--startminimized' -Verb RunAs -WindowStyle Hidden`;
+        const ps = `Start-Process -FilePath '${exe.replace(/'/g, "''")}' -ArgumentList '--server','--noautoconnect','--startminimized' -Verb RunAs -WindowStyle Hidden`;
         spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true, stdio: 'ignore' });
-      } else spawn(exe, ['--server', '--startminimized'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      } else spawn(exe, ['--server', '--noautoconnect', '--startminimized'], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     } catch (err) { this.log('warn', err.message); }
   }
   async action(name) {
@@ -336,6 +342,7 @@ class OpenRGBDriver extends Driver {
       this.log('warn', 'OpenRGB antwortet gerade nicht (Geräteliste) – frage gleich erneut'); return;
     }
     const devices = new Map(); const empty = []; const ctrls = []; const seenBase = new Map();
+    const seenIdent = new Set(); const hidden = []; let dupes = 0;
     const shapes = this.config.zones || {};
     let failed = 0;
     for (let i = 0; i < n; i++) {
@@ -348,6 +355,13 @@ class OpenRGBDriver extends Driver {
         continue;
       }
       ctrl.index = i; ctrls.push(ctrl);
+      // Derselbe Controller doppelt (z.B. weil eine zweite OpenRGB-Instanz Geräte übernommen hat) → nur einmal
+      const ident = `${ctrl.name}|${ctrl.location}|${ctrl.serial}|${ctrl.zones.reduce((a, z) => a + z.count, 0)}`;
+      if (seenIdent.has(ident)) { dupes++; continue; }
+      seenIdent.add(ident);
+      // Gerät wird schon von einem eigenen AleRGB-Treiber gesteuert (Nollie, NZXT …) → OpenRGB-Variante ausblenden
+      const owner = this.ownedBy && this.ownedBy(ctrl);
+      if (owner) { hidden.push(`${ctrl.name} (über ${owner})`); continue; }
       // Stabile ID: Seriennummer/Ort statt Listenposition – bleibt gleich, wenn OpenRGB die Reihenfolge ändert
       let base = (ctrl.serial || ctrl.location || ctrl.name).replace(/\s+/g, '_');
       const k = seenBase.get(base) || 0; seenBase.set(base, k + 1); if (k) base += '#' + (k + 1);
@@ -384,8 +398,9 @@ class OpenRGBDriver extends Driver {
       }
     }
     // erst jetzt austauschen – vorher verschwindet nichts
-    this.devices = devices; this.ctrls = ctrls; this.empty = empty;
-    this.setStatus('ok', `${devices.size} Gerät(e) über OpenRGB (Protokoll v${this.proto})` + (empty.length ? ` · ${empty.length} Anschluss/Anschlüsse ohne LED-Anzahl` : '') + (failed ? ` · ${failed} Gerät(e) antworteten nicht (alter Stand behalten)` : ''));
+    this.devices = devices; this.ctrls = ctrls; this.empty = empty; this.hidden = hidden;
+    if (dupes) this.log('warn', `OpenRGB meldet ${dupes} Gerät(e) doppelt – Duplikate ausgeblendet (läuft eine zweite OpenRGB-Instanz?)`);
+    this.setStatus('ok', `${devices.size} Gerät(e) über OpenRGB (Protokoll v${this.proto})` + (empty.length ? ` · ${empty.length} Anschluss/Anschlüsse ohne LED-Anzahl` : '') + (failed ? ` · ${failed} Gerät(e) antworteten nicht (alter Stand behalten)` : '') + (dupes ? ` · ${dupes} Duplikat(e) ausgeblendet` : '') + (hidden.length ? ` · ${hidden.length} über eigene Treiber` : ''));
     this.emit('changed');
   }
 
