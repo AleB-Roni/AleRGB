@@ -191,6 +191,18 @@ class OpenRGBDevice extends Device {
     // manche (z.B. Mikrofone) fallen sonst in ihren eigenen Modus zurück.
     if (this.slowBus && this._last && this._last.length === c.length && now - this._lastFull < 1500) { let same = true; for (let i = 0; i < c.length; i++) if (this._last[i] !== c[i]) { same = false; break; } if (same) return; }
     this._last = Uint8Array.from(c); this._lastFull = now;
+    // Deckt das Gerät ALLE LEDs seines Controllers ab (Tastatur, Maus, Mikrofon, Grafikkarte …), alle LEDs auf einmal senden
+    // („UpdateLEDs“) – das verarbeitet jede OpenRGB-Version zuverlässig, „UpdateZone“ nicht immer (z.B. OpenRGB 1.0)
+    const total = this.ctrl ? this.ctrl.zones.reduce((a, z) => a + z.count, 0) : -1;
+    const zsum = this.zones.reduce((a, z) => a + z.count, 0);
+    if (this.drv && this.drv.config.zoneUpdates !== true && total > 0 && zsum === total && this.ledCount === total) {
+      const p = Buffer.alloc(6 + total * 4);
+      p.writeUInt32LE(p.length, 0); p.writeUInt16LE(total, 4);
+      // Reihenfolge: OpenRGB zählt die LEDs zonenweise in Zonen-Reihenfolge – unsere Zonenliste ist gleich sortiert
+      for (let i = 0; i < total; i++) { const k = i * 3; p[6 + i * 4] = c[k]; p[7 + i * 4] = c[k + 1]; p[8 + i * 4] = c[k + 2]; }
+      this._send(PKT.UPDATE_LEDS, p);
+      return;
+    }
     let off = 0;
     for (const z of this.zones) {
       // Nie mehr Farben senden, als die Zone gerade groß ist (Größe kann sich durch den Scanner ändern)
@@ -568,6 +580,12 @@ class OpenRGBDriver extends Driver {
         row.redStored = after.colors.length ? after.colors.filter((x) => (x & 0xffffff) === RED).length + '/' + after.colors.length : 'keine LEDs';
         row.ok = !!after.colors.length && after.colors.every((x) => (x & 0xffffff) === RED);
         row.usedByAleRGB = [...this.devices.values()].some((d) => d.target() === i);
+        // Zweite Methode prüfen: pro Zone (UpdateZone) Grün senden und zurücklesen
+        const GREEN = 0x00ff00; let zi = 0;
+        for (const z of after.zones) { if (z.count) { const p = Buffer.alloc(10 + z.count * 4); p.writeUInt32LE(p.length, 0); p.writeUInt32LE(zi, 4); p.writeUInt16LE(z.count, 8); for (let j = 0; j < z.count; j++) p.writeUInt32LE(GREEN, 10 + j * 4); c.send(i, PKT.UPDATE_ZONE, p); } zi++; }
+        if (after.colors.length) { await sleep(400); const z2 = await read(i); row.zoneUpdateWorks = z2.colors.every((x) => (x & 0xffffff) === GREEN); }
+        // wieder Rot zum Anschauen
+        if (k) { const p = Buffer.alloc(6 + k * 4); p.writeUInt32LE(p.length, 0); p.writeUInt16LE(k, 4); for (let j = 0; j < k; j++) p.writeUInt32LE(RED, 6 + j * 4); c.send(i, PKT.UPDATE_LEDS, p); }
       } catch (e) { row.error = e.message; }
       out.push(row);
     }
