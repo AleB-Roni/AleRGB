@@ -1,13 +1,10 @@
-## AleRGB 1.9.7 – OpenRGB-Geräte reagieren wieder
+## AleRGB 1.9.8 – OpenRGB: Farben kommen an, auch wenn OpenRGB Geräte mehrfach meldet
 
 ### Behoben
-- **Geräte über OpenRGB zeigten keine Farben** (Tastatur, Grafikkarte, Mikrofon …), obwohl AleRGB sie als angesteuert angezeigt hat. AleRGB hat nur „SetCustomMode“ gesendet. Damit stellt OpenRGB zwar intern auf „Direct“, schaltet aber die **Hardware nicht um**. Die Geräte blieben in ihrem alten Modus und haben die Farben ignoriert.
-  - Jetzt sendet AleRGB zusätzlich den echten Moduswechsel („UpdateMode“), genau wie ein Klick auf den Modus in OpenRGB.
-  - Der Modus wird alle 30 Sekunden erneut gesetzt, falls ihn andere Software zurückstellt.
+- **Keine Farbänderungen und kein „Identifizieren“ bei OpenRGB-Geräten.** Hängt OpenRGB bei der Geräteerkennung fest, wiederholt es die Erkennung und hängt jedes Mal neue Kopien der Geräte an die Liste an. Im Debug-Protokoll wuchs die Zahl der Duplikate von 8 auf über 100. AleRGB hat an die erste, oft „tote“ Kopie gesendet. Jetzt bekommen zusätzlich die **neuesten Kopien** jeden Befehl, damit die Farben sicher am Gerät ankommen.
 
-### Neu
-- **Steuerungsmodus pro Gerät** (Geräte-Seite → „Modus“): Automatisch, Direct (alle Effekte) oder **Static (kompatibel)**. Static ist für Geräte gedacht, die bei Direct nicht reagieren. Sie bekommen dann eine gemeinsame Farbe über den statischen Modus.
-- Voreinstellung für alle Geräte unter Integrationen → OpenRGB → „Steuerungsmodus“.
+### Enthalten aus 1.9.7
+- Echter Moduswechsel auf „Direct“ (UpdateMode) und Steuerungsmodus pro Gerät: Direct oder Static (kompatibel)
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.7.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.8.exe` von dieser Seite herunterladen.

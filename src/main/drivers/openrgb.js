@@ -142,6 +142,8 @@ class OpenRGBDevice extends Device {
     super(o); this.client = client; this.index = index; this.zones = zones; this.drv = drv; this.ctrl = ctrl;
     this.directMode = ctrl && findMode(ctrl, /^direct$/i); this.hasDirect = !!this.directMode; this.staticMode = ctrl && (findMode(ctrl, /^static$/i) || findMode(ctrl, /static|statisch|steady|fixed/i));
   }
+  /** An den Controller senden – bei doppelt gemeldeten Controllern zusätzlich an die neuesten Kopien */
+  _send(id, payload) { for (const i of [this.index, ...(this.extra || [])]) this.client.send(i, id, payload); }
   toJSON() { return { ...super.toJSON(), orgb: { hasDirect: this.hasDirect, hasStatic: !!this.staticMode, mode: this.mode() } }; }
   /** 'direct' oder 'static' – Einstellung am Gerät > Voreinstellung des Treibers > automatisch */
   mode() {
@@ -159,10 +161,10 @@ class OpenRGBDevice extends Device {
       st.applied = mode; this._last = null;
       if (mode === 'direct') {
         // SetCustomMode stellt nur OpenRGB intern um – erst UpdateMode schaltet die Hardware wirklich auf Direct
-        this.client.send(this.index, PKT.CUSTOM_MODE);
-        if (this.directMode) this.client.send(this.index, PKT.UPDATE_MODE, modePacket(this.directMode, this.drv.proto));
+        this._send(PKT.CUSTOM_MODE);
+        if (this.directMode) this._send(PKT.UPDATE_MODE, modePacket(this.directMode, this.drv.proto));
       }
-      else if (this.staticMode.colorMode !== 2) this.client.send(this.index, PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto));
+      else if (this.staticMode.colorMode !== 2) this._send(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto));
     }
     if (mode === 'static' && this.staticMode.colorMode === 2) {
       // Statischer Modus mit einer Farbe: Durchschnittsfarbe über den Modus-Befehl senden (max. 10×/s, alle 1,5 s auffrischen)
@@ -173,7 +175,7 @@ class OpenRGBDevice extends Device {
       if (now - (this._lastMode || 0) < 100 && now - this._lastFull < 1500) return;
       this._lastCol = col; this._lastFull = now; this._lastMode = now;
       const k = Math.max(1, this.staticMode.colorsMin || 1, this.staticMode.colors.length);
-      this.client.send(this.index, PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto, new Array(k).fill(col)));
+      this._send(PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto, new Array(k).fill(col)));
       return;
     }
     // Gleiche Farben nicht dauernd neu senden (langsamer I²C-Bus bei Grafikkarten/RAM staut sonst),
@@ -188,7 +190,7 @@ class OpenRGBDevice extends Device {
       const p = Buffer.alloc(4 + 4 + 2 + cnt * 4);
       p.writeUInt32LE(p.length, 0); p.writeUInt32LE(z.idx, 4); p.writeUInt16LE(cnt, 8);
       for (let i = 0; i < cnt; i++) { const k = (off + i) * 3; p[10 + i * 4] = c[k]; p[11 + i * 4] = c[k + 1]; p[12 + i * 4] = c[k + 2]; }
-      this.client.send(this.index, PKT.UPDATE_ZONE, p);
+      this._send(PKT.UPDATE_ZONE, p);
       off += z.count;
     }
   }
@@ -405,7 +407,7 @@ class OpenRGBDriver extends Driver {
       this.log('warn', 'OpenRGB antwortet gerade nicht (Geräteliste) – frage gleich erneut'); return;
     }
     const devices = new Map(); const empty = []; const ctrls = []; const seenBase = new Map();
-    const seenIdent = new Set(); const hidden = []; let dupes = 0;
+    const seenIdent = new Set(); const hidden = []; let dupes = 0; const identDevs = new Map();
     const shapes = this.config.zones || {};
     let failed = 0;
     for (let i = 0; i < n; i++) {
@@ -420,7 +422,13 @@ class OpenRGBDriver extends Driver {
       ctrl.index = i; ctrls.push(ctrl);
       // Derselbe Controller doppelt (z.B. weil eine zweite OpenRGB-Instanz Geräte übernommen hat) → nur einmal
       const ident = `${ctrl.name}|${ctrl.location}|${ctrl.serial}|${ctrl.zones.reduce((a, z) => a + z.count, 0)}`;
-      if (seenIdent.has(ident)) { dupes++; continue; }
+      if (seenIdent.has(ident)) {
+        dupes++;
+        // OpenRGB hängt bei wiederholter Geräteerkennung neue Kopien an – die alten sind oft „tot“.
+        // Deshalb zusätzlich an die neuesten 3 Kopien senden, dann kommt die Farbe sicher an.
+        for (const d of identDevs.get(ident) || []) { d.extra = [...(d.extra || []), i].slice(-3); }
+        continue;
+      }
       seenIdent.add(ident);
       // Gerät wird schon von einem eigenen AleRGB-Treiber gesteuert (Nollie, NZXT …) → OpenRGB-Variante ausblenden
       const owner = this.ownedBy && this.ownedBy(ctrl);
@@ -445,6 +453,7 @@ class OpenRGBDriver extends Driver {
           maxFps: SLOW.test(TYPES[ctrl.type] || '') || /i2c|smbus/i.test(ctrl.location || '') ? 20 : 60, info: { location: ctrl.location, zones: fixed.map((z) => `${z.name} (${z.count})`) },
         }, c, i, fixed, this, ctrl));
         devices.get(id).legacyIds = [`openrgb:${base.replace(/#\d+$/, '')}:${i}`];
+        identDevs.set(ident, [...(identDevs.get(ident) || []), devices.get(id)]);
       }
       // Jeder ARGB-Anschluss (Größe änderbar) wird ein eigenes Gerät – mit Form aus dem Scan-Assistenten
       for (const z of argb) {
@@ -457,6 +466,7 @@ class OpenRGBDriver extends Driver {
           aspect: fans || null, maxFps: 60, info: { anschluss: z.name, controller: ctrl.name, leds: z.count },
         }, c, i, [z], this, ctrl));
         devices.get(id).legacyIds = [`openrgb:${base.replace(/#\d+$/, '')}:${i}:z${z.idx}`];
+        identDevs.set(ident, [...(identDevs.get(ident) || []), devices.get(id)]);
       }
     }
     // erst jetzt austauschen – vorher verschwindet nichts
