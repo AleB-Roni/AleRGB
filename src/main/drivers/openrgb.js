@@ -56,6 +56,7 @@ function parseController(buf, ver) {
   }
   const nLeds = r.u16(); c.leds = [];
   for (let i = 0; i < nLeds; i++) { c.leds.push(r.str()); r.u32(); }
+  try { const nc = r.u16(); c.colors = []; for (let i = 0; i < nc; i++) c.colors.push(r.u32()); } catch { c.colors = []; }
   return c;
 }
 
@@ -534,6 +535,40 @@ class OpenRGBDriver extends Driver {
   }
 
   /** Was OpenRGB gefunden hat – für „Diagnose kopieren“ */
+  /**
+   * Verbindungstest: sendet jedem Controller direkt Rot (an der Effekt-Schleife vorbei) und liest zurück,
+   * ob OpenRGB die Farben und den Direct-Modus übernommen hat. holdMs = so lange bleibt Rot zum Anschauen.
+   */
+  async selfTest(holdMs = 6000) {
+    const c = this.client; if (!c) throw new Error('Nicht mit OpenRGB verbunden – Status auf der Integrationen-Seite prüfen.');
+    const n = (await c.request(0, PKT.COUNT, undefined, 8000)).readUInt32LE(0);
+    const read = async (i) => parseController(await c.request(i, PKT.DATA, this.proto > 0 ? u32(this.proto) : Buffer.alloc(0), 10000), this.proto);
+    const RED = 0x0000ff; // OpenRGB-Farbformat 0x00BBGGRR
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const row = { index: i };
+      try {
+        const before = await read(i);
+        Object.assign(row, { name: before.name, location: before.location, leds: before.colors.length, modes: before.modes.map((m) => m.name), modeBefore: (before.modes[before.activeMode] || {}).name || '?' });
+        const dm = findMode(before, /^direct$/i);
+        c.send(i, PKT.CUSTOM_MODE);
+        if (dm) c.send(i, PKT.UPDATE_MODE, modePacket(dm, this.proto));
+        const k = before.colors.length;
+        if (k) { const p = Buffer.alloc(6 + k * 4); p.writeUInt32LE(p.length, 0); p.writeUInt16LE(k, 4); for (let j = 0; j < k; j++) p.writeUInt32LE(RED, 6 + j * 4); c.send(i, PKT.UPDATE_LEDS, p); }
+        await sleep(500);
+        const after = await read(i);
+        row.modeAfter = (after.modes[after.activeMode] || {}).name || '?';
+        row.redStored = after.colors.length ? after.colors.filter((x) => (x & 0xffffff) === RED).length + '/' + after.colors.length : 'keine LEDs';
+        row.ok = !!after.colors.length && after.colors.every((x) => (x & 0xffffff) === RED);
+        row.usedByAleRGB = [...this.devices.values()].some((d) => d.target() === i);
+      } catch (e) { row.error = e.message; }
+      out.push(row);
+    }
+    await sleep(holdMs);
+    this.ctrlState = {}; // danach Modus wieder normal setzen
+    for (const d of this.devices.values()) d._last = null;
+    return { protocol: this.proto, controllers: n, results: out };
+  }
   report() {
     return {
       admin: !!this.config.admin, exe: this.exe || this.config.exePath || null, notInstalled: !!this.notInstalled, protocol: this.proto,

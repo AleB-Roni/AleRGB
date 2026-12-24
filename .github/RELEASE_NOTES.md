@@ -1,7 +1,9 @@
-## AleRGB 1.9.10 – Kraken Elite: RGB-Fehler behoben
+## AleRGB 1.9.11 – OpenRGB-Verbindungstest
 
-### Behoben
-- **NZXT Kraken Elite / Kraken 2023:** Der Fehler „Cannot write to hid device: Falscher Parameter“ beim RGB-Treiber ist behoben. Je nach Windows-Treiber erwartet die Kraken eine vorangestellte Report-ID 0. Der RGB-Treiber stellt jetzt automatisch auf das passende Paketformat um, wie es der Kraken-Dienst für Display und Pumpe schon tut.
+### Neu
+- **Diagnose → OpenRGB-Verbindungstest.** Sendet jedem Gerät in OpenRGB direkt Rot und liest danach von OpenRGB zurück, ob Farbe und Direct-Modus übernommen wurden. Rot bleibt anschließend 6 Sekunden stehen, damit du siehst, welche Geräte wirklich leuchten.
+  - Pro Eintrag: Modus vorher → nachher, wie viele LEDs Rot gespeichert haben, und ob AleRGB diesen Eintrag ansteuert
+  - „Ergebnis kopieren“ zum Weitergeben
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.10.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.11.exe` von dieser Seite herunterladen.

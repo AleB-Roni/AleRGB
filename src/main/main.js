@@ -129,6 +129,12 @@ function setupIpc() {
   h('profile:delete', (id) => { core.deleteProfile(id); updateTray(); });
   h('profile:rename', (id, name) => { core.renameProfile(id, name); updateTray(); });
   h('diag:run', () => runDiagnostics(core));
+  h('diag:openrgbTest', async () => {
+    const d = core.drivers.get('openrgb'); if (!d || !d.config.enabled) throw new Error('OpenRGB-Integration ist ausgeschaltet.');
+    core.orgbTest = true;
+    try { const r = await d.selfTest(6000); log('info', 'OpenRGB-Verbindungstest: ' + JSON.stringify(r)); return r; }
+    finally { core.orgbTest = false; }
+  });
   h('log:get', () => logs);
   // Effekt-Bibliothek
   h('fx:getCode', (key) => library.getCode(key));

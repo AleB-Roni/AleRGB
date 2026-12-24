@@ -288,6 +288,7 @@ class Core extends EventEmitter {
     if (this.scan) this._scanFrame();
     for (const dev of this.allDevices()) {
       if (this.scan && dev.driver === this.scan.drv.constructor.meta.id) continue; // Testbild hat Vorrang
+      if (this.orgbTest && dev.driver === 'openrgb') continue; // OpenRGB-Verbindungstest läuft
       const s = this.deviceSettings(dev);
       let buf = this.frameBuffers.get(dev.id);
       if (!buf || buf.length !== dev.ledCount * 3) { buf = new Uint8Array(dev.ledCount * 3); this.frameBuffers.set(dev.id, buf); }

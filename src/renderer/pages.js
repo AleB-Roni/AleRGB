@@ -461,6 +461,25 @@ Pages.diagnostics = {
       root.appendChild(h('div.section', [h('h3', 'Laufende RGB-Software'),
         r.software.length ? r.software.map((s) => note(s.ok ? 'ok' : 'warn', `<b>${esc(s.name)}</b> <span class="dim">(${esc(s.process)})</span><br>${esc(s.tip)}`)) : h('p.muted', 'Keine bekannte RGB-Software aktiv.')]));
     }
+    // OpenRGB-Verbindungstest
+    const t = this.orgb;
+    root.appendChild(h('div.section', [h('h3', 'OpenRGB-Verbindungstest'),
+      h('div.card.pad', [
+        h('p.small.muted', { style: { marginTop: 0, lineHeight: 1.5 } }, 'Sendet allen Geräten in OpenRGB direkt Rot und liest zurück, ob OpenRGB die Farbe übernommen hat. Danach bleibt Rot 6 Sekunden stehen: Schau, welche Geräte wirklich rot leuchten. Öffne OpenRGB dabei nicht zusätzlich von Hand.'),
+        h('div.row', [
+          h('button.btn.primary', { disabled: this.orgbRunning, onclick: async () => { this.orgbRunning = true; App.rerender(); try { this.orgb = await api('diag:openrgbTest'); } catch (e) { toast(e.message, 'error'); } this.orgbRunning = false; App.rerender(); }, html: icon('zap') + (this.orgbRunning ? 'Test läuft … (ca. 10 s)' : 'Test starten') }),
+          t ? h('button.btn', { onclick: () => { navigator.clipboard.writeText(JSON.stringify(t, null, 1)); toast('Testergebnis kopiert – füge es in den Chat ein', 'ok'); }, html: icon('copy') + 'Ergebnis kopieren' }) : null,
+        ]),
+        t ? h('div', { style: { marginTop: '12px', display: 'grid', gap: '4px' } }, [
+          h('div.small.muted', `Protokoll v${t.protocol} · ${t.controllers} Einträge in OpenRGB`),
+          ...t.results.map((r) => h('div.small', { style: { display: 'grid', gridTemplateColumns: '28px 1fr 150px 110px 90px', gap: '8px', padding: '4px 0', borderBottom: '1px solid var(--line)' } }, [
+            h('span.dim', '#' + r.index), h('span', [esc(r.name || '?'), r.usedByAleRGB ? h('span.tag', { style: { marginLeft: '6px' } }, 'AleRGB') : null]),
+            h('span.dim', 'Modus: ' + esc(r.modeBefore || '') + ' → ' + esc(r.modeAfter || '')),
+            h('span', { style: { color: r.error ? 'var(--bad)' : r.ok ? 'var(--ok)' : 'var(--warn)' } }, r.error ? 'Fehler' : 'Rot: ' + r.redStored),
+            h('span', { style: { color: r.ok ? 'var(--ok)' : 'var(--bad)' } }, r.error ? esc(r.error).slice(0, 40) : r.ok ? '✓ angekommen' : '✗ nicht übernommen'),
+          ])),
+        ]) : null,
+      ])]));
     const logBox = h('div.card.log');
     root.appendChild(h('div.section', [h('h3', 'Protokoll'), logBox]));
     api('log:get').then((logs) => { logBox.innerHTML = logs.slice(-200).reverse().map((l) => `<div class="${l.level}">${new Date(l.t).toLocaleTimeString()} · ${esc(l.msg)}</div>`).join('') || '<div class="info">Leer</div>'; });
