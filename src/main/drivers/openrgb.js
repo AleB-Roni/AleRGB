@@ -11,7 +11,7 @@ const { spawn, execFile } = require('child_process');
 const path = require('path');
 const { Driver, Device, linearLeds, ringLeds, sleep } = require('./base');
 
-const PKT = { COUNT: 0, DATA: 1, PROTO: 40, NAME: 50, LIST_UPDATED: 100, RESIZE_ZONE: 1000, CUSTOM_MODE: 1100, UPDATE_LEDS: 1050, UPDATE_ZONE: 1051 };
+const PKT = { COUNT: 0, DATA: 1, PROTO: 40, NAME: 50, LIST_UPDATED: 100, RESIZE_ZONE: 1000, CUSTOM_MODE: 1100, UPDATE_MODE: 1101, UPDATE_LEDS: 1050, UPDATE_ZONE: 1051 };
 const CLIENT_PROTO = 3;
 // Grafikkarten, RAM, Mainboards hängen am langsamen I²C/SMBus → weniger Bilder pro Sekunde
 const SLOW = /^(gpu|ram|motherboard|mainboard)$/;
@@ -34,10 +34,12 @@ function parseController(buf, ver) {
   c.description = r.str(); c.version = r.str(); c.serial = r.str(); c.location = r.str();
   const nModes = r.u16(); c.activeMode = r.i32(); c.modes = [];
   for (let i = 0; i < nModes; i++) {
-    const m = { name: r.str(), value: r.i32(), flags: r.u32() };
-    r.skip(8); if (ver >= 3) r.skip(8); r.skip(8); // speed min/max, brightness min/max, colors min/max
-    r.skip(4); if (ver >= 3) r.skip(4); r.skip(8); // speed, brightness, direction, color_mode
-    const nc = r.u16(); r.skip(nc * 4);
+    const m = { idx: i, name: r.str(), value: r.i32(), flags: r.u32(), speedMin: r.u32(), speedMax: r.u32() };
+    if (ver >= 3) { m.brightMin = r.u32(); m.brightMax = r.u32(); }
+    m.colorsMin = r.u32(); m.colorsMax = r.u32(); m.speed = r.u32();
+    if (ver >= 3) m.bright = r.u32();
+    m.direction = r.u32(); m.colorMode = r.u32(); // 0 keine, 1 pro LED, 2 modusspezifisch, 3 zufällig
+    const nc = r.u16(); m.colors = []; for (let k = 0; k < nc; k++) m.colors.push(r.u32());
     c.modes.push(m);
   }
   const nZones = r.u16(); c.zones = [];
@@ -56,6 +58,20 @@ function parseController(buf, ver) {
   for (let i = 0; i < nLeds; i++) { c.leds.push(r.str()); r.u32(); }
   return c;
 }
+
+/** Modus-Beschreibung für RGBCONTROLLER_UPDATEMODE (wie „Apply“ in OpenRGB) */
+function modePacket(m, ver, colors) {
+  const name = Buffer.from(m.name + '\0');
+  const parts = [u32(0), i32(m.idx), u16(name.length), name, i32(m.value), u32(m.flags), u32(m.speedMin), u32(m.speedMax)];
+  if (ver >= 3) parts.push(u32(m.brightMin || 0), u32(m.brightMax || 0));
+  parts.push(u32(m.colorsMin), u32(m.colorsMax), u32(m.speed));
+  if (ver >= 3) parts.push(u32(m.bright || 0));
+  parts.push(u32(m.direction), u32(m.colorMode));
+  const cols = colors || m.colors;
+  parts.push(u16(cols.length), ...cols.map((c) => u32(c)));
+  const b = Buffer.concat(parts); b.writeUInt32LE(b.length, 0); return b;
+}
+const findMode = (ctrl, re) => ctrl.modes.find((m) => re.test(m.name));
 
 /** Berechnet LED-Positionen: Matrix-Zonen exakt, lineare Zonen als Zeilen untereinander. */
 function ledLayout(ctrl) {
@@ -121,11 +137,47 @@ class OpenRGBClient {
 
 /** Schreibt eine oder mehrere Zonen eines OpenRGB-Controllers (UPDATE_ZONE_LEDS) */
 class OpenRGBDevice extends Device {
-  constructor(o, client, index, zones) { super(o); this.client = client; this.index = index; this.zones = zones; }
+  /** drv: Treiber (Protokoll, Modus-Einstellung), ctrl: Controller-Daten inkl. Modi */
+  constructor(o, client, index, zones, drv, ctrl) {
+    super(o); this.client = client; this.index = index; this.zones = zones; this.drv = drv; this.ctrl = ctrl;
+    this.directMode = ctrl && findMode(ctrl, /^direct$/i); this.hasDirect = !!this.directMode; this.staticMode = ctrl && (findMode(ctrl, /^static$/i) || findMode(ctrl, /static|statisch|steady|fixed/i));
+  }
+  toJSON() { return { ...super.toJSON(), orgb: { hasDirect: this.hasDirect, hasStatic: !!this.staticMode, mode: this.mode() } }; }
+  /** 'direct' oder 'static' – Einstellung am Gerät > Voreinstellung des Treibers > automatisch */
+  mode() {
+    const want = (this.drv && this.drv.modeFor && this.drv.modeFor(this.id)) || 'auto';
+    const def = (this.drv && this.drv.config.defaultMode) || 'auto';
+    const m = want !== 'auto' ? want : def;
+    if (m === 'static' && this.staticMode) return 'static';
+    if (m === 'direct' || this.hasDirect || !this.staticMode) return 'direct';
+    return 'static';
+  }
   async write(c) {
+    const mode = this.mode(); const st = this.drv && this.drv.ctrlState ? (this.drv.ctrlState[this.index] = this.drv.ctrlState[this.index] || {}) : {};
+    const now = Date.now();
+    if (st.applied !== mode) {
+      st.applied = mode; this._last = null;
+      if (mode === 'direct') {
+        // SetCustomMode stellt nur OpenRGB intern um – erst UpdateMode schaltet die Hardware wirklich auf Direct
+        this.client.send(this.index, PKT.CUSTOM_MODE);
+        if (this.directMode) this.client.send(this.index, PKT.UPDATE_MODE, modePacket(this.directMode, this.drv.proto));
+      }
+      else if (this.staticMode.colorMode !== 2) this.client.send(this.index, PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto));
+    }
+    if (mode === 'static' && this.staticMode.colorMode === 2) {
+      // Statischer Modus mit einer Farbe: Durchschnittsfarbe über den Modus-Befehl senden (max. 10×/s, alle 1,5 s auffrischen)
+      let r = 0, g = 0, b = 0; const n = c.length / 3 || 1;
+      for (let i = 0; i < c.length; i += 3) { r += c[i]; g += c[i + 1]; b += c[i + 2]; }
+      const col = (Math.round(r / n)) | (Math.round(g / n) << 8) | (Math.round(b / n) << 16);
+      if (col === this._lastCol && now - this._lastFull < 1500) return;
+      if (now - (this._lastMode || 0) < 100 && now - this._lastFull < 1500) return;
+      this._lastCol = col; this._lastFull = now; this._lastMode = now;
+      const k = Math.max(1, this.staticMode.colorsMin || 1, this.staticMode.colors.length);
+      this.client.send(this.index, PKT.UPDATE_MODE, modePacket(this.staticMode, this.drv.proto, new Array(k).fill(col)));
+      return;
+    }
     // Gleiche Farben nicht dauernd neu senden (langsamer I²C-Bus bei Grafikkarten/RAM staut sonst),
     // aber alle 1,5 s auffrischen, falls das Gerät ein Paket verschluckt hat
-    const now = Date.now();
     if (this._last && this._last.length === c.length && now - this._lastFull < 1500) { let same = true; for (let i = 0; i < c.length; i++) if (this._last[i] !== c[i]) { same = false; break; } if (same) return; }
     this._last = Uint8Array.from(c); this._lastFull = now;
     let off = 0;
@@ -190,6 +242,7 @@ class OpenRGBDriver extends Driver {
       { key: 'port', label: 'Port', type: 'number', default: 6742 },
       { key: 'exePath', label: 'Pfad zu OpenRGB.exe (leer = automatisch suchen)', type: 'file', default: '' },
       { key: 'autoLaunch', label: 'OpenRGB automatisch im Hintergrund starten', type: 'bool', default: true },
+      { key: 'defaultMode', label: 'Steuerungsmodus für alle Geräte (einzeln änderbar auf der Geräte-Seite)', type: 'select', default: 'auto', options: [{ value: 'auto', label: 'Automatisch – Direct (schnell, alle Effekte)' }, { value: 'static', label: 'Static – kompatibel (wenn Geräte bei Direct nicht reagieren)' }] },
       { key: 'admin', label: 'Mit Adminrechten starten (nötig für Mainboard-Onboard-Licht und RAM – Windows fragt beim Start nach)', type: 'bool', default: false },
     ],
     actions: [{ id: 'install', label: 'OpenRGB installieren' }, { id: 'restartAdmin', label: 'Mit Adminrechten neu starten' }],
@@ -314,6 +367,7 @@ class OpenRGBDriver extends Driver {
         clearInterval(this._poll); this.clearDevices();
         if (!this.stopped) { this.setStatus('error', 'Verbindung zu OpenRGB verloren – verbinde neu …'); setTimeout(() => this._loop(), 3000); }
       };
+      this.ctrlState = {};
       this.setStatus('connecting', 'Verbunden – lese Geräte von OpenRGB …');
       await this._enumerate();
       // Nachfragen: solange die Liste fehlt alle 5 s, danach alle 15 s prüfen, ob sich die Geräteanzahl geändert hat
@@ -324,7 +378,7 @@ class OpenRGBDriver extends Driver {
         if (this.stopped || !this.client || this._enumerating) return;
         tick++;
         // Alle 30 s Direktsteuerung erneut anfordern – falls OpenRGB (Profil/Plugin) oder andere Software den Modus zurückgesetzt hat
-        if (tick % 6 === 0) for (const ctrl of this.ctrls || []) if (ctrl.zones.some((z) => z.count > 0)) this.client.send(ctrl.index, PKT.CUSTOM_MODE);
+        if (tick % 6 === 0) this.ctrlState = {}; // beim nächsten Bild Modus (Direct/Static) erneut setzen
         const incomplete = this.status !== 'ok' || !this.ctrls || !this.ctrls.length;
         if (!incomplete && tick % 3) return;
         try {
@@ -379,7 +433,6 @@ class OpenRGBDriver extends Driver {
       const fixed = ctrl.zones.filter((z) => !z.resizable && z.count > 0);
       const argb = ctrl.zones.filter((z) => z.resizable && z.count > 0);
       if (!fixed.length && !argb.length) empty.push(ctrl.name);
-      if (fixed.length || argb.length) c.send(i, PKT.CUSTOM_MODE);
       if (ctrl.zones.some((z) => z.resizable && z.count === 0)) empty.push(`${ctrl.name}: ${ctrl.zones.filter((z) => z.resizable && z.count === 0).map((z) => z.name).join(', ')}`);
       // Feste LEDs (z.B. Onboard-Beleuchtung, Tastatur) als ein Gerät
       if (fixed.length) {
@@ -390,7 +443,7 @@ class OpenRGBDriver extends Driver {
           id, name: ctrl.name, vendor: ctrl.vendor || 'OpenRGB', type: TYPES[ctrl.type] || 'other', driver: 'openrgb', leds: ledLayout(sub),
           aspect: hasMatrix ? hasMatrix.matrix.w / Math.max(1, hasMatrix.matrix.h) / 1.2 : null,
           maxFps: SLOW.test(TYPES[ctrl.type] || '') || /i2c|smbus/i.test(ctrl.location || '') ? 20 : 60, info: { location: ctrl.location, zones: fixed.map((z) => `${z.name} (${z.count})`) },
-        }, c, i, fixed));
+        }, c, i, fixed, this, ctrl));
         devices.get(id).legacyIds = [`openrgb:${base.replace(/#\d+$/, '')}:${i}`];
       }
       // Jeder ARGB-Anschluss (Größe änderbar) wird ein eigenes Gerät – mit Form aus dem Scan-Assistenten
@@ -402,7 +455,7 @@ class OpenRGBDriver extends Driver {
         devices.set(id, new OpenRGBDevice({
           id, name: shape.name || `${z.name} · ${ctrl.name}`, vendor: ctrl.vendor || 'OpenRGB', type: fans ? 'fan' : 'ledstrip', driver: 'openrgb', leds,
           aspect: fans || null, maxFps: 60, info: { anschluss: z.name, controller: ctrl.name, leds: z.count },
-        }, c, i, [z]));
+        }, c, i, [z], this, ctrl));
         devices.get(id).legacyIds = [`openrgb:${base.replace(/#\d+$/, '')}:${i}:z${z.idx}`];
       }
     }
@@ -447,6 +500,8 @@ class OpenRGBDriver extends Driver {
     const { ctrl, z, ci, zi } = this._port(id);
     this.testing = { id, ci, zi, z, orig: z.count, size: Math.min(z.max, 200) };
     this.client.send(ci, PKT.CUSTOM_MODE);
+    { const dm = findMode(ctrl, /^direct$/i); if (dm) this.client.send(ci, PKT.UPDATE_MODE, modePacket(dm, this.proto)); }
+    this.ctrlState = {};
     this.resize(ci, zi, this.testing.size); // zum Testen auf Maximum, damit alle LEDs erreichbar sind
     return { max: this.testing.size };
   }
@@ -486,7 +541,9 @@ function fanRings(n, fans) {
   for (let f = 0; f < fans; f++) { const cnt = f === fans - 1 ? n - per * (fans - 1) : per; for (const p of ringLeds(cnt)) out.push({ x: (f + 0.1 + p.x * 0.8) / fans, y: 0.1 + p.y * 0.8 }); }
   return out;
 }
-function u32(v) { const b = Buffer.alloc(4); b.writeUInt32LE(v); return b; }
+function u32(v) { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; }
+function i32(v) { const b = Buffer.alloc(4); b.writeInt32LE(v); return b; }
+function u16(v) { const b = Buffer.alloc(2); b.writeUInt16LE(v); return b; }
 
 module.exports = OpenRGBDriver;
 module.exports._test = { parseController, ledLayout, fanRings };

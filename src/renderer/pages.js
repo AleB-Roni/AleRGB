@@ -77,6 +77,11 @@ Pages.devices = {
           h('button.btn.sm', { onclick: () => api('device:identify', d.id), title: 'Gerät blinkt weiß', html: icon('zap') + 'Identifizieren' }),
           overrideButton(d),
         ]),
+        d.orgb && d.orgb.hasStatic ? h('div.ctl', { title: 'Reagiert das Gerät nicht auf Farben, „Static“ probieren' }, [h('span.small.muted', 'Modus'), (() => {
+          const sel = h('select', { style: { flex: 1, minWidth: 0 }, onchange: () => api('device:update', d.id, { orgbMode: sel.value }) },
+            [['auto', 'Automatisch' + (d.orgb.hasDirect ? ' (Direct)' : ' (Static)')], ...(d.orgb.hasDirect ? [['direct', 'Direct – alle Effekte']] : []), ['static', 'Static – kompatibel']].map(([v, l]) => h('option', { value: v, selected: (s.orgbMode || 'auto') === v }, l)));
+          return sel;
+        })()]) : null,
         d.lastError ? h('div.err', esc(d.lastError)) : null,
       ]),
     ]);

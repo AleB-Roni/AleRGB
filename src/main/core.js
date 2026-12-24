@@ -49,6 +49,7 @@ class Core extends EventEmitter {
     if (drv.constructor.meta.id === 'openrgb') {
       // Nollie, NZXT, Corsair (iCUE), Razer … nicht doppelt: hat der eigene Treiber Geräte, blendet OpenRGB sie aus
       const OWN = [['nollie', /nollie|prism\s*8/i], ['nzxt', /nzxt|kraken|hue\s*2|smart device/i], ['corsair', /corsair/i], ['razer', /razer/i], ['logitech', /logitech/i], ['steelseries', /steelseries/i]];
+      drv.modeFor = (id) => (this.config.get('devices')[id] || {}).orgbMode;
       drv.ownedBy = (ctrl) => {
         const txt = `${ctrl.name} ${ctrl.vendor || ''}`;
         for (const [id, re] of OWN) { const d = this.drivers.get(id); if (d && d.config.enabled && d.devices.size && re.test(txt)) return d.constructor.meta.name; }
