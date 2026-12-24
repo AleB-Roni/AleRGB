@@ -1,7 +1,7 @@
-## AleRGB 1.9.12 – OpenRGB-Geräte „aufwecken“
+## AleRGB 1.9.13 – USB-Geräte über OpenRGB wie früher
 
 ### Behoben
-- **OpenRGB-Geräte reagieren nach dem Start erst nach Herumschalten der Modi.** Viele Geräte übernehmen die Softwaresteuerung erst bei einem *echten* Moduswechsel. Steht OpenRGB schon auf „Direct“, passiert bei einem erneuten „Direct“ nichts. AleRGB schaltet jetzt beim ersten Ansteuern nach dem Verbinden jedes Gerät kurz auf „Static“ und sofort zurück auf „Direct“, genau wie man es in OpenRGB von Hand macht. Der Verbindungstest auf der Diagnose-Seite macht das ebenfalls.
+- Seit 1.9.6 hat AleRGB unveränderte Farben an OpenRGB-Geräte nur noch alle 1,5 Sekunden gesendet. Manche USB-Geräte, etwa Mikrofone, fallen dann in ihren eigenen Modus zurück. Diese Drosselung gilt jetzt nur noch für Geräte am langsamen I²C/SMBus (Grafikkarte, RAM, Mainboard). USB-Geräte bekommen wieder jedes Bild, wie vor 1.9.6.
 
 ### Installation
-Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.12.exe` von dieser Seite herunterladen.
+Über **Einstellungen → Updates**, oder `AleRGB-Setup-1.9.13.exe` von dieser Seite herunterladen.

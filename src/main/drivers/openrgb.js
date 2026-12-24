@@ -141,6 +141,7 @@ class OpenRGBDevice extends Device {
   /** drv: Treiber (Protokoll, Modus-Einstellung), ctrl: Controller-Daten inkl. Modi */
   constructor(o, client, index, zones, drv, ctrl) {
     super(o); this.client = client; this.index = index; this.zones = zones; this.drv = drv; this.ctrl = ctrl;
+    this.slowBus = !!(ctrl && (SLOW.test(TYPES[ctrl.type] || '') || /i2c|smbus/i.test(ctrl.location || '')));
     this.directMode = ctrl && findMode(ctrl, /^direct$/i); this.hasDirect = !!this.directMode; this.staticMode = ctrl && (findMode(ctrl, /^static$/i) || findMode(ctrl, /static|statisch|steady|fixed/i));
   }
   /** An den Controller senden – bei doppelt gemeldeten Controllern zusätzlich an die neuesten Kopien */
@@ -186,7 +187,9 @@ class OpenRGBDevice extends Device {
     }
     // Gleiche Farben nicht dauernd neu senden (langsamer I²C-Bus bei Grafikkarten/RAM staut sonst),
     // aber alle 1,5 s auffrischen, falls das Gerät ein Paket verschluckt hat
-    if (this._last && this._last.length === c.length && now - this._lastFull < 1500) { let same = true; for (let i = 0; i < c.length; i++) if (this._last[i] !== c[i]) { same = false; break; } if (same) return; }
+    // Nur bei Geräten am langsamen I²C/SMBus (Grafikkarte, RAM, Mainboard). USB-Geräte bekommen wie früher jedes Bild –
+    // manche (z.B. Mikrofone) fallen sonst in ihren eigenen Modus zurück.
+    if (this.slowBus && this._last && this._last.length === c.length && now - this._lastFull < 1500) { let same = true; for (let i = 0; i < c.length; i++) if (this._last[i] !== c[i]) { same = false; break; } if (same) return; }
     this._last = Uint8Array.from(c); this._lastFull = now;
     let off = 0;
     for (const z of this.zones) {
